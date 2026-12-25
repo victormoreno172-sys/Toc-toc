@@ -12,7 +12,7 @@ const CREMA := Color("fff6e9")
 const PUERTAS := [[.5, .919], [.2275, .833], [.8095, .815], [.3677, .692], [.209, .64], [.5728, .577], [.553, .482], [.7937, .428], [.3704, .391], [.2553, .419], [.6614, .331], [.5, .24]]
 const MUNDOS := {"pies": ["Pasolandia", "La Cocina de la Abuela", "La Calle de las Farolas"], "dedos": ["La Freidora Feliz", "La Lavadora Loca", "El Valle de los Dinos"]}
 const VECINOS := [["Pinrel", "p_ola"], ["Talón", "t_ola"], ["Juanete", "v1"], ["Uñita", "v2"], ["Calcetín", "v3"], ["Tobillo", "v5"], ["Dedo Gordo", "v6"], ["Chancla", "v4"]]
-const CANCIONES := ["Pasos de medianoche", "Toc toc en la calle", "El vals de las farolas", "El baile del Cerrojo"]
+const CANCIONES := [["Himno de la Alegría", "Beethoven · versión Toc Toc"], ["Jingle Bells", "Tradicional · versión Toc Toc"], ["Para Elisa", "Beethoven · versión bailable"], ["El rey de la montaña", "Grieg · pelea de jefe"]]
 
 var juego: Node3D
 var capa: CanvasLayer
@@ -724,8 +724,9 @@ func _abrir_ficha(k: int) -> void:
 	x.pressed.connect(func(): ficha.visible = false)
 	arriba.add_child(x)
 	v.add_child(arriba)
-	v.add_child(_lbl(CANCIONES[(k - 1) % CANCIONES.size()], 52, MORADO, true))
-	v.add_child(_lbl("Pop · música original", 24, Color("5a4a6b")))
+	var cancion: Array = CANCIONES[(k - 1) % CANCIONES.size()]
+	v.add_child(_lbl(cancion[0], 52, MORADO, true))
+	v.add_child(_lbl(cancion[1], 24, Color("5a4a6b")))
 	var m := _lbl("Mundo de pies: no toques la pantalla. Deja el móvil delante y sigue a los pies con los tuyos." if modo == "pies" else "Mundo de dedos: toca las tiras a tiempo. Si fallas una nota, se acaba.", 28, MORADO)
 	m.autowrap_mode = TextServer.AUTOWRAP_WORD
 	v.add_child(m)

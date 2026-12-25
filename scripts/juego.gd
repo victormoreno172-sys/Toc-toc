@@ -56,9 +56,7 @@ var jefe: Sprite3D  # para las pruebas: modo y segundo en que hacer la foto
 func _ready() -> void:
 	f_titulo = load("res://fuentes/LilitaOne.ttf")
 	f_texto = load("res://fuentes/Nunito.ttf")
-	datos = JSON.parse_string(FileAccess.get_file_as_string("res://musica/pasolandia.json"))
 	musica = AudioStreamPlayer.new()
-	musica.stream = load("res://musica/pasolandia.ogg")
 	add_child(musica)
 	musica.finished.connect(_fin_cancion)
 	_entorno()
@@ -327,6 +325,9 @@ func _hud() -> void:
 func empezar(m: String, p := 1, dif := 1) -> void:
 	modo = m
 	puerta = p
+	var c := (p - 1) % 4 + 1
+	datos = JSON.parse_string(FileAccess.get_file_as_string("res://musica/puerta%d.json" % c))
+	musica.stream = load("res://musica/puerta%d.ogg" % c)
 	ventana = [1.25, 1.0, 0.85][dif]
 	L = 2 if modo == "pies" else 4
 	notas.clear()
