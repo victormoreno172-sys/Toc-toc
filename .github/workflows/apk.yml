@@ -1,0 +1,93 @@
+name: APK de Toc Toc
+# Construye el APK con Godot en cada cambio y lo deja en la página /descargar/.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: apk
+  cancel-in-progress: true
+env:
+  GODOT: "4.8"
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+
+      - name: Godot y plantillas de exportación
+        run: |
+          curl -sL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT}-stable/Godot_v${GODOT}-stable_linux.x86_64.zip"
+          unzip -q godot.zip && mv Godot_v${GODOT}-stable_linux.x86_64 godot && chmod +x godot
+          curl -sL -o plantillas.tpz "https://github.com/godotengine/godot/releases/download/${GODOT}-stable/Godot_v${GODOT}-stable_export_templates.tpz"
+          mkdir -p ~/.local/share/godot/export_templates && unzip -q plantillas.tpz -d tmp
+          mv tmp/templates ~/.local/share/godot/export_templates/${GODOT}.stable
+          ./godot --version
+
+      - name: Firma (siempre la misma, guardada cifrada en la rama "firma")
+        env:
+          CLAVE: ${{ secrets.APK_CLAVE }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$CLAVE" ]; then echo "::error::Falta el secreto APK_CLAVE (Settings > Secrets and variables > Actions)"; exit 1; fi
+          if git fetch -q origin firma 2>/dev/null && git show FETCH_HEAD:firma.jks.enc > firma.jks.enc 2>/dev/null && [ -s firma.jks.enc ]; then
+            openssl enc -d -aes-256-cbc -pbkdf2 -in firma.jks.enc -out firma.jks -pass env:CLAVE
+          else
+            keytool -genkeypair -keystore firma.jks -alias toctoc -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$CLAVE" -keypass "$CLAVE" -dname "CN=Bictorious Games, O=Bictorious Games, C=ES"
+            openssl enc -aes-256-cbc -pbkdf2 -salt -in firma.jks -out firma.jks.enc -pass env:CLAVE
+            mkdir rama && cp firma.jks.enc rama/ && cd rama && git init -q && git checkout -q -b firma
+            git config user.name bot && git config user.email bot@local
+            git add firma.jks.enc && git commit -qm "firma del APK (cifrada)"
+            git push -q "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" firma
+            cd ..
+          fi
+          keytool -genkeypair -keystore debug.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass android -keypass android -dname "CN=Android Debug,O=Android,C=US"
+          mkdir -p ~/.config/godot
+          cat > ~/.config/godot/editor_settings-${GODOT}.tres <<EOT
+          [gd_resource type="EditorSettings" format=3]
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/debug_keystore = "$PWD/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOT
+          sed -i 's/^ *//' ~/.config/godot/editor_settings-${GODOT}.tres
+
+      - name: Exportar APK
+        env:
+          GODOT_ANDROID_KEYSTORE_RELEASE_PATH: ${{ github.workspace }}/firma.jks
+          GODOT_ANDROID_KEYSTORE_RELEASE_USER: toctoc
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ secrets.APK_CLAVE }}
+        run: |
+          N=${{ github.run_number }}
+          echo "{\"build\":$N}" > version.json
+          sed -i "s/^version\/code=.*/version\/code=$N/; s/^version\/name=.*/version\/name=\"0.$N\"/" export_presets.cfg
+          mkdir -p build
+          ./godot --headless --import || true
+          ./godot --headless --export-release "Android" build/TocToc.apk
+          ls -la build/TocToc.apk
+          rm -f firma.jks
+
+      - name: Página de descarga
+        run: |
+          mkdir -p site/descargar
+          cp build/TocToc.apk site/descargar/
+          cp web/descargar.html site/descargar/index.html
+          cp icon.png site/descargar/icono.png
+          cp version.json site/version.json
+          echo "window.VER='versión 0.${{ github.run_number }}'" > site/descargar/version.js
+          touch site/.nojekyll
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: site }
+      - uses: actions/deploy-pages@v4
