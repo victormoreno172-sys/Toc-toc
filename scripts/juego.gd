@@ -435,7 +435,7 @@ func _volver_menu() -> void:
 		mundo.visible = false
 
 # al abrir, mira si hay una versión nueva en la página de descarga
-const WEB := "https://victormoreno172-sys.github.io/toc-toc/"
+const WEB := "https://victormoreno172-sys.github.io/Toc-toc/"
 func _buscar_version(caja: VBoxContainer) -> void:
 	if captura:
 		return
