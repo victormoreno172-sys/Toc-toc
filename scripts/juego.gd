@@ -1,4 +1,5 @@
 extends Node3D
+signal terminado(ganado: bool, info: Dictionary)
 # Toc Toc · Fase 1: la Puerta 1 de Pasolandia en 3D.
 # Todo se construye desde código: camino, regalos, aros, escenario, pies y marcador.
 
@@ -39,18 +40,18 @@ var decorado: Array = []
 var mat_camino: ShaderMaterial
 var mat_suelo: ShaderMaterial
 var hud: CanvasLayer
-var ui: CanvasLayer
 var lbl_titulo: Label
 var lbl_pasos: Label
 var lbl_pasos_txt: Label
 var lbl_nota: Label
 var lbl_cartel: Label
 var barra: ProgressBar
-var menu: Control
-var fin: Control
 var f_titulo: FontFile
 var f_texto: FontFile
-var captura := {}  # para las pruebas: modo y segundo en que hacer la foto
+var captura := {}
+var puerta := 1
+var ventana := 1.0
+var jefe: Sprite3D  # para las pruebas: modo y segundo en que hacer la foto
 
 func _ready() -> void:
 	f_titulo = load("res://fuentes/LilitaOne.ttf")
@@ -62,14 +63,6 @@ func _ready() -> void:
 	musica.finished.connect(_fin_cancion)
 	_entorno()
 	_hud()
-	_menu()
-	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--captura="):
-			var p: PackedStringArray = a.substr(10).split(":")
-			captura = {"modo": p[0], "t": float(p[1]), "archivo": p[2]}
-	if captura and captura.modo != "menu":
-		empezar(captura.modo)
-		musica.seek(captura.t - 1.0)
 
 # ---------------------------------------------------------------- escena 3D
 func _entorno() -> void:
@@ -330,147 +323,35 @@ func _hud() -> void:
 	raiz.add_child(lbl_pasos_txt)
 	hud.visible = false
 
-# ---------------------------------------------------------------- menú y final
-func _boton(txt: String, color: Color) -> Button:
-	var b := Button.new()
-	b.text = txt
-	b.custom_minimum_size = Vector2(460, 120)
-	b.add_theme_font_override("font", f_titulo)
-	b.add_theme_font_size_override("font_size", 48)
-	b.add_theme_color_override("font_color", Color.WHITE)
-	b.add_theme_color_override("font_outline_color", Color("1b0d3a"))
-	b.add_theme_constant_override("outline_size", 10)
-	for st in ["normal", "hover", "pressed", "focus"]:
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = color.darkened(0.15 if st == "pressed" else 0.0)
-		sb.set_corner_radius_all(60); sb.border_color = Color("ffd23f"); sb.set_border_width_all(6)
-		sb.shadow_color = Color(0.04, 0.02, 0.12, 0.9); sb.shadow_size = 0; sb.shadow_offset = Vector2(0, 8)
-		sb.content_margin_top = 8
-		b.add_theme_stylebox_override(st, sb)
-	return b
-
-func _menu() -> void:
-	ui = CanvasLayer.new()
-	ui.layer = 5
-	add_child(ui)
-	menu = Control.new()
-	menu.set_anchors_preset(Control.PRESET_FULL_RECT)
-	ui.add_child(menu)
-	var fondo := TextureRect.new()
-	fondo.texture = load("res://arte/fondo_carga.jpg")
-	fondo.set_anchors_preset(Control.PRESET_FULL_RECT)
-	fondo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	fondo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	menu.add_child(fondo)
-	var t := _lbl(150, Color("ff5fa8"), 24)
-	t.text = "TOC TOC"
-	t.set_anchors_preset(Control.PRESET_TOP_WIDE); t.offset_top = 110; t.offset_bottom = 300
-	menu.add_child(t)
-	var sub := _lbl(40, Color.WHITE, 10)
-	sub.text = "Puerta 1 · Pasolandia"
-	sub.set_anchors_preset(Control.PRESET_TOP_WIDE); sub.offset_top = 290; sub.offset_bottom = 350
-	menu.add_child(sub)
-	var caja := VBoxContainer.new()
-	caja.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	caja.offset_left = -230; caja.offset_right = 230; caja.offset_top = -470; caja.offset_bottom = -140
-	caja.add_theme_constant_override("separation", 34)
-	menu.add_child(caja)
-	var bp := _boton("👣  CON LOS PIES", Color("ff5fa8"))
-	bp.pressed.connect(func(): empezar("pies"))
-	caja.add_child(bp)
-	var bd := _boton("🎹  CON LOS DEDOS", Color("7a4fd6"))
-	bd.pressed.connect(func(): empezar("dedos"))
-	caja.add_child(bd)
-	var nota := Label.new()
-	nota.text = "Sube el volumen. Y nunca juegues mientras conduces."
-	nota.add_theme_font_override("font", f_texto); nota.add_theme_font_size_override("font_size", 24)
-	nota.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	caja.add_child(nota)
-	_buscar_version(caja)
-	# pantalla final
-	fin = Control.new()
-	fin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	fin.visible = false
-	ui.add_child(fin)
-
-func _mostrar_fin(ganado: bool) -> void:
-	for c in fin.get_children():
-		c.queue_free()
-	var fondo := TextureRect.new()
-	fondo.texture = load("res://arte/fondo_puerta.jpg") if ganado else null
-	fondo.set_anchors_preset(Control.PRESET_FULL_RECT)
-	fondo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	fondo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	fin.add_child(fondo)
-	var oscuro := ColorRect.new(); oscuro.color = Color(0.1, 0.05, 0.22, 0.35 if ganado else 0.8)
-	oscuro.set_anchors_preset(Control.PRESET_FULL_RECT); fin.add_child(oscuro)
-	var t := _lbl(92, Color("ffd23f") if ganado else Color("ff4f5e"), 18)
-	t.text = "¡PUERTA ABIERTA!" if ganado else "¡FALLO!"
-	t.autowrap_mode = TextServer.AUTOWRAP_WORD
-	t.set_anchors_preset(Control.PRESET_TOP_WIDE); t.offset_top = 150; t.offset_bottom = 380; t.offset_left = 30; t.offset_right = -30
-	fin.add_child(t)
-	var r := _lbl(40, Color.WHITE, 10)
-	var total: int = notas.size()
-	r.text = ("%d pasos bailados" % pasos) if modo == "pies" else ("%d de %d notas · combo %d" % [pasos, total, mejor])
-	r.set_anchors_preset(Control.PRESET_TOP_WIDE); r.offset_top = 390; r.offset_bottom = 450
-	fin.add_child(r)
-	var caja := VBoxContainer.new()
-	caja.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	caja.offset_left = -230; caja.offset_right = 230; caja.offset_top = -330; caja.offset_bottom = -110
-	caja.add_theme_constant_override("separation", 26)
-	fin.add_child(caja)
-	var b1 := _boton("OTRA VEZ", Color("ff5fa8"))
-	b1.pressed.connect(func(): empezar(modo))
-	caja.add_child(b1)
-	var b2 := _boton("MENÚ", Color("7a4fd6"))
-	b2.pressed.connect(_volver_menu)
-	caja.add_child(b2)
-	fin.visible = true
-
-func _volver_menu() -> void:
-	fin.visible = false
-	hud.get_child(0).visible = false
-	menu.visible = true
-	if mundo:
-		mundo.visible = false
-
-# al abrir, mira si hay una versión nueva en la página de descarga
-const WEB := "https://victormoreno172-sys.github.io/Toc-toc/"
-func _buscar_version(caja: VBoxContainer) -> void:
-	if captura:
-		return
-	var mia := 0
-	var v = JSON.parse_string(FileAccess.get_file_as_string("res://version.json"))
-	if v is Dictionary:
-		mia = int(v.get("build", 0))
-	var http := HTTPRequest.new()
-	add_child(http)
-	http.request_completed.connect(func(_r, codigo, _h, cuerpo):
-		if codigo != 200:
-			return
-		var w = JSON.parse_string(cuerpo.get_string_from_utf8())
-		if w is Dictionary and int(w.get("build", 0)) > mia and mia > 0:
-			var b := _boton("¡ACTUALIZAR!", Color("34a853"))
-			b.pressed.connect(func(): OS.shell_open(WEB + "descargar/"))
-			caja.add_child(b)
-			caja.move_child(b, 0))
-	http.request(WEB + "version.json?n=%d" % Time.get_ticks_msec())
-
 # ---------------------------------------------------------------- partida
-func empezar(m: String) -> void:
+func empezar(m: String, p := 1, dif := 1) -> void:
 	modo = m
+	puerta = p
+	ventana = [1.25, 1.0, 0.85][dif]
 	L = 2 if modo == "pies" else 4
 	notas.clear()
+	var B := 60.0 / float(datos.bpm)
 	for n in datos[modo]:
-		notas.append({"t": float(n.t), "l": int(n.l), "hit": 0})
+		var tt := float(n.t)
+		# en Fácil (dedos) solo las notas que caen en el pulso
+		if modo == "dedos" and dif == 0 and abs(fmod(tt + B * 0.25, B) - B * 0.25) > 0.03:
+			continue
+		notas.append({"t": tt, "l": int(n.l), "hit": 0})
 	pasos = 0; combo = 0; mejor = 0; puntos = 0; seccion = -1; fallado = false; acabado = false
 	cuenta_notas = [0, 0, 0, 0, 0]
 	_montar_mundo()
 	mundo.visible = true
-	menu.visible = false; fin.visible = false
-	hud.visible = true; hud.get_child(0).visible = true
+	hud.visible = true
 	lbl_pasos.text = "0"; lbl_pasos_txt.text = "PASOS" if modo == "pies" else "NOTAS"; lbl_nota.text = ""
 	_cartel_grande("¡USA LOS PIES!" if modo == "pies" else "¡USA LOS DEDOS!")
+	lbl_titulo.text = "PUERTA %d · PASOLANDIA" % puerta
+	jefe = null
+	if puerta % 4 == 0:
+		jefe = _cartel("res://arte/cerrojo1.png", 4.5)
+		jefe.position = Vector3(0, 4.2, -34)
+		jefe.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		mundo.add_child(jefe)
+		_cartel_grande("¡JEFE: EL GRAN CERROJO!")
 	musica.volume_db = 0
 	musica.play()
 	jugando = true
@@ -481,9 +362,6 @@ func _ahora() -> float:
 func _process(dt: float) -> void:
 	_colocar_cielo()
 	if not jugando:
-		if captura and captura.modo == "menu" and Time.get_ticks_msec() > captura.t * 1000:
-			get_viewport().get_texture().get_image().save_png(captura.archivo)
-			get_tree().quit()
 		return
 	var t := _ahora()
 	barra.value = clamp(t / float(datos.duracion), 0.0, 1.0)
@@ -515,11 +393,11 @@ func _process(dt: float) -> void:
 				_acierto(n, 0.0)
 	if modo == "dedos" and not fallado:
 		for n in notas:
-			if n.hit == 0 and t - n.t > NOTAS[4][1]:
+			if n.hit == 0 and t - n.t > NOTAS[4][1] * ventana:
 				_fallo()
 				break
 	_mover(t, dt, B)
-	if captura and t >= captura.t:
+	if captura and captura.has("t") and t >= captura.t:
 		var img := get_viewport().get_texture().get_image()
 		img.save_png(captura.archivo)
 		get_tree().quit()
@@ -579,6 +457,9 @@ func _mover(t: float, dt: float, B: float) -> void:
 		var k2: float = pulsado[l]
 		s.position.y = 0.0 + salto
 		s.scale = Vector3(1 + k2 * 0.1, 1 - k2 * 0.12, 1)
+	if jefe:
+		jefe.position.y = 4.2 + sin(t * PI / B) * 0.25
+		jefe.texture = load("res://arte/cerrojo_brazos.png") if nombre == "final" else load("res://arte/cerrojo1.png")
 	# escenario: avanza y vuelve al fondo
 	for s in decorado:
 		if s.has_meta("cielo"):
@@ -612,7 +493,7 @@ func _acierto(n: Dictionary, d: float) -> void:
 	n.hit = 1
 	var gi := 4
 	for i in NOTAS.size():
-		if abs(d) <= NOTAS[i][1]:
+		if abs(d) <= NOTAS[i][1] * ventana:
 			gi = i
 			break
 	cuenta_notas[gi] += 1
@@ -641,13 +522,28 @@ func _fallo() -> void:
 	tw.tween_callback(musica.stop)
 	_palabra("¡FALLO!", Color("ff4f5e"))
 	await get_tree().create_timer(1.2).timeout
-	_mostrar_fin(false)
+	_terminar(false)
 
 func _fin_cancion() -> void:
 	if not jugando:
 		return
 	jugando = false
-	_mostrar_fin(true)
+	_terminar(true)
+
+func _terminar(ganado: bool) -> void:
+	jugando = false
+	musica.stop()
+	if mundo:
+		mundo.visible = false
+	hud.visible = false
+	terminado.emit(ganado, {"pasos": pasos, "total": notas.size(), "combo": mejor, "notas": cuenta_notas, "puntos": puntos, "modo": modo, "puerta": puerta})
+
+func parar() -> void:
+	jugando = false
+	musica.stop()
+	if mundo:
+		mundo.visible = false
+	hud.visible = false
 
 # ---------------------------------------------------------------- toques (modo dedos)
 func _input(ev: InputEvent) -> void:
@@ -676,7 +572,7 @@ func _tocar(l: int) -> void:
 		if n.hit != 0 or n.l != l:
 			continue
 		var d: float = abs(n.t - t)
-		if d <= NOTAS[4][1] and (mejor_n == null or d < abs(mejor_n.t - t)):
+		if d <= NOTAS[4][1] * ventana and (mejor_n == null or d < abs(mejor_n.t - t)):
 			mejor_n = n
 	if mejor_n != null:
 		_acierto(mejor_n, mejor_n.t - t)
