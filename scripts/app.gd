@@ -110,6 +110,10 @@ func _sumar(k: String, n: int) -> void:
 func _estrellas(k: int, m := "") -> int:
 	return int(prog.get_value("e", "%s_%d" % [m if m else modo, k], 0))
 
+# estrellas de una puerta en dedos en una dificultad concreta
+func _estrellas_dif(k: int, d: int) -> int:
+	return int(prog.get_value("ed", "%d_%d" % [k, d], 0))
+
 func _estrellas_total() -> int:
 	var t := 0
 	if prog.has_section("e"):
@@ -655,8 +659,9 @@ func _ficha(k: int) -> void:
 	t.autowrap_mode = TextServer.AUTOWRAP_WORD
 	v.add_child(t)
 	v.add_child(_lbl(c[1] + " · versión Toc Toc", 20, Color("8a6ab8")))
-	v.add_child(_estrellas_fila(_estrellas(k), 44))
-	v.add_child(_texto("PIES: no toques la pantalla. Deja el móvil delante y pisa al ritmo." if modo == "pies" else "DEDOS: toca las tiras a tiempo. Si fallas una nota, se acaba.", 20, TINTA))
+	# en dedos cada dificultad guarda sus 3 estrellas; la lista de canciones enseña la mejor
+	v.add_child(_estrellas_fila(_estrellas(k) if modo == "pies" else _estrellas_dif(k, dif), 44))
+	v.add_child(_texto("PIES: no toques la pantalla. Deja el móvil delante y pisa al ritmo." if modo == "pies" else "DEDOS: toca las tiras a tiempo. Cada 10 seguidas sube el multiplicador. Si te quedas sin energía, se acaba.", 20, TINTA))
 	var h := _hbox(10)
 	for i in 3:
 		var b := _boton(["FÁCIL", "NORMAL", "DIFÍCIL"][i], CIAN if i == dif else PAPEL, TINTA, 22, 70)
@@ -693,12 +698,12 @@ func _final(ganado: bool, info: Dictionary) -> void:
 	var diamante := false
 	var monedas := int(info.puntos / 100)
 	if ganado:
-		var n: Array = info.notas
-		var buenas: int = n[0] + n[1]
 		if info.modo == "pies":
 			est = dif + 1   # en pies no se falla: las estrellas van por dificultad (Fácil 1, Normal 2, Difícil 3)
 		else:
-			est = 3 if buenas >= int(info.total * 0.9) else (2 if buenas >= int(info.total * 0.6) else 1)
+			est = int(info.estrellas)   # por XP: ver XP_ESTRELLAS en juego.gd
+			if est > _estrellas_dif(puerta, dif):
+				prog.set_value("ed", "%d_%d" % [puerta, dif], est)
 		# en pies, un solo diamante por puerta: la primera vez que llega a 3 estrellas
 		diamante = est == 3 and (info.modo != "pies" or _estrellas(puerta) < 3)
 		monedas += 20
@@ -739,10 +744,10 @@ func _final(ganado: bool, info: Dictionary) -> void:
 		var ef := _estrellas_fila(est, 90)
 		ef.alignment = BoxContainer.ALIGNMENT_CENTER
 		v.add_child(ef)
-	var grande := _lbl(str(info.pasos), 96, ROSA, 12)
+	var grande := _lbl(str(info.pasos if info.modo == "pies" else info.xp), 96, ROSA, 12)
 	grande.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(grande)
-	var sub := _lbl("PASOS" if info.modo == "pies" else "NOTAS DE %d" % info.total, 26)
+	var sub := _lbl("PASOS" if info.modo == "pies" else "XP · %d DE %d NOTAS" % [info.pasos, info.total], 26)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(sub)
 	if ganado and info.modo == "pies":
@@ -763,7 +768,7 @@ func _final(ganado: bool, info: Dictionary) -> void:
 		s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		v.add_child(s)
 	if not ganado:
-		var s2 := _texto("Para abrir la puerta hay que llegar al final sin fallar ninguna nota.", 20, TINTA)
+		var s2 := _texto("Para abrir la puerta hay que llegar al final sin quedarse sin energía.", 20, TINTA)
 		s2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		v.add_child(s2)
 	var sig := _boton("SIGUIENTE" if ganado else "VOLVER", VERDE if ganado else CIAN, Color.WHITE, 36, 100)

@@ -23,6 +23,30 @@ var datos := {}
 var modo := "pies"
 var L := 2
 var notas: Array = []
+
+# Modo dedos: energía, XP y FURIA (al estilo de Guitar Hero). Todas las cifras, aquí.
+const E_FALLO := 0.2      # energía que quita una nota que se escapa (5 seguidas = fin)
+const E_BUENA := 0.02     # energía que devuelve una nota buena
+const COMBO_PASO := 10    # cada 10 buenas seguidas sube el multiplicador...
+const MULTI_MAX := 4      # ...hasta x4
+const FURIA_NOTAS := 40   # notas buenas (no hace falta que sean seguidas) para llenar la FURIA
+const FURIA_PULSOS := 16  # 4 compases
+const XP_ESTRELLAS := [1.2, 2.8]  # 2 y 3 estrellas: XP como múltiplo de los puntos base de la canción
+var energia := 1.0
+var xp := 0
+var carga := 0
+var furia_fin := -1.0     # segundo de la canción en que se acaba la FURIA (-1 = apagada)
+var ultimo_fallo := -9.0
+var hud_dedos: Control
+var barra_e: ProgressBar
+var barra_m: ProgressBar
+var barra_f: ProgressBar
+var lbl_multi: Label
+var lbl_furia: Label
+var luz_furia: ColorRect
+var llamas: Array = []
+const DEDO_BOTON := -2    # el dedo que ha pulsado FURIA no toca ninguna tira
+
 var jugando := false
 var fallado := false
 var pasos := 0
@@ -298,6 +322,11 @@ func _montar_mundo() -> void:
 		ch.mesh = pq
 		ch.position = Vector3(x, 0.3, 0)
 		mundo.add_child(ch); chispas.append(ch)
+	llamas.clear()
+	if L == 4:
+		for lado in [-1, 1]:
+			var ll := _llama(lado * (w / 2 + 0.35))
+			mundo.add_child(ll); llamas.append(ll)
 	# los pies, grandes, abajo (solo en el modo pies)
 	if L == 2:
 		for l in 2:
@@ -578,6 +607,7 @@ func _hud() -> void:
 		raiz.add_child(lp); lbl_pie.append(lp)
 	velo = ColorRect.new(); velo.color = Color(1, 1, 1, 0); velo.set_anchors_preset(Control.PRESET_FULL_RECT); velo.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	raiz.add_child(velo)
+	_hud_dedos(raiz)
 	hud.visible = false
 
 # ---------------------------------------------------------------- partida
@@ -611,11 +641,13 @@ func empezar(m: String, p := 1, dif := 1) -> void:
 	dedos_en.clear()
 	pasos = 0; combo = 0; mejor = 0; puntos = 0; seccion = -1; fallado = false
 	cuenta_notas = [0, 0, 0, 0, 0]
+	energia = 1.0; xp = 0; carga = 0; furia_fin = -1.0; ultimo_fallo = -9.0
+	hud_dedos.visible = modo == "dedos"
 	ultimo_paso = [-9.0, -9.0, -9.0, -9.0]
 	_montar_mundo()
 	mundo.visible = true
 	hud.visible = true
-	lbl_pasos.text = "0"; lbl_pasos_txt.text = "PASOS" if modo == "pies" else "NOTAS"; lbl_nota.text = ""; lbl_cartel.text = ""
+	lbl_pasos.text = "0"; lbl_pasos_txt.text = "PASOS" if modo == "pies" else "XP"; lbl_nota.text = ""; lbl_cartel.text = ""
 	lbl_titulo.text = titulo if titulo else "PUERTA %d" % puerta
 	lbl_lema.text = "¡USA LOS PIES!" if modo == "pies" else "¡USA LOS DEDOS!"
 	for x in lbl_pie:
@@ -767,8 +799,11 @@ func _process(dt: float) -> void:
 	if modo == "dedos" and not fallado:
 		for n in notas:
 			if _vencida(n, t):
-				_fallo()
-				break
+				n.hit = 2
+				_escapada(n)
+				if energia <= 0.0:
+					_fallo()
+					break
 	_mover(t, dt, B)
 	if captura and captura.has("t") and t >= captura.t:
 		get_tree().root.get_texture().get_image().save_png(captura.archivo)
@@ -809,7 +844,7 @@ func _mover(t: float, dt: float, B: float) -> void:
 		var g: Node3D = n.nodo
 		var z: float = -(n.t - t) * vel
 		var dura: float = n.h * vel
-		var ver: bool = (n.hit == 0 or (dura > 0 and z < dura)) and z > -LEAD * vel - 1 and z < 4
+		var ver: bool = (n.hit == 0 or (n.hit == 1 and dura > 0 and z < dura)) and z > -LEAD * vel - 1 and z < 4
 		g.visible = ver
 		if ver:
 			g.position = Vector3(-w / 2 + (n.l + 0.5) * LW, 0.1, min(z, 0.0) if n.hit == 1 else z)
@@ -838,6 +873,8 @@ func _mover(t: float, dt: float, B: float) -> void:
 	if jefe:
 		jefe.position.y = 4.0 + sin(t * PI / B) * 0.25
 		jefe.texture = T("cerrojo_enfadado" if nombre == "final" else "cerrojo")
+	if modo == "dedos":
+		_mover_furia(t, dt, pulso)
 	# textos
 	lbl_pasos.scale = lbl_pasos.scale.lerp(Vector2.ONE, dt * 10)
 	lbl_nota.scale = lbl_nota.scale.lerp(Vector2.ONE, dt * 12)
@@ -900,9 +937,11 @@ func _acierto(n: Dictionary, d: float, toque := false) -> void:
 		combo += 1
 	mejor = max(mejor, combo)
 	puntos += NOTAS[gi][3]
-	lbl_pasos.text = str(pasos)
+	if modo == "dedos":
+		_sumar_dedos(gi, reloj)
+	lbl_pasos.text = str(pasos if modo == "pies" else xp)
 	lbl_pasos.scale = Vector2(1.2, 1.2)
-	lbl_pasos_txt.text = ("PASOS" if modo == "pies" else "NOTAS") + (" · COMBO %d" % combo if combo > 4 else "")
+	lbl_pasos_txt.text = ("PASOS" if modo == "pies" else "XP") + (" · COMBO %d" % combo if combo > 4 else "")
 	_palabra(NOTAS[gi][0], NOTAS[gi][2])
 	pulsado[n.l] = 1.0
 	ultimo_paso[n.l] = reloj + ADELANTO_VISUAL
@@ -910,13 +949,138 @@ func _acierto(n: Dictionary, d: float, toque := false) -> void:
 	ch.restart()
 	ch.emitting = true
 
+# ---------------------------------------------------------------- energía, XP y FURIA (modo dedos)
+func _en_furia(t: float) -> bool:
+	return furia_fin >= 0.0 and t < furia_fin
+
+# el multiplicador de la nota que se acaba de tocar: x1 a x4 por combo, y el doble en FURIA
+func _multi(t: float) -> int:
+	return min(MULTI_MAX, 1 + combo / COMBO_PASO) * (2 if _en_furia(t) else 1)
+
+# se llama con el combo ya puesto al día
+func _sumar_dedos(gi: int, t: float) -> void:
+	xp += int(NOTAS[gi][3]) * _multi(t)
+	if gi >= 3:
+		return
+	energia = min(1.0, energia + E_BUENA)
+	if not _en_furia(t):
+		carga = min(FURIA_NOTAS, carga + 1)
+
+# una nota que pasa sin tocar: rompe el combo y quita energía (una doble entera cuenta como un solo fallo)
+func _escapada(n: Dictionary) -> void:
+	combo = 0
+	if abs(float(n.t) - ultimo_fallo) < 0.001:
+		return
+	ultimo_fallo = n.t
+	energia = max(0.0, energia - E_FALLO)
+	if energia < 0.001:
+		energia = 0.0
+	if lbl_pasos_txt:
+		lbl_pasos_txt.text = "XP"
+		_palabra("¡FALLO!", Color("ff4f5e"))
+
+func _activar_furia(t: float) -> bool:
+	if carga < FURIA_NOTAS or _en_furia(t):
+		return false
+	carga = 0
+	furia_fin = t + FURIA_PULSOS * 60.0 / float(datos.bpm)
+	return true
+
+func _pulsar_furia() -> void:
+	if _activar_furia(_ahora_toque()):
+		_cartel_grande("¡FURIA!")
+		velo.color = Color(1, 0.6, 0.2, 0.7)
+
+func _mover_furia(t: float, dt: float, pulso: float) -> void:
+	var f := _en_furia(t)
+	var m := _multi(t)
+	barra_e.value = lerp(barra_e.value, energia, min(1.0, dt * 10.0))
+	var ce := Color("3ccf7a") if energia > 0.6 else (Color("ffd23f") if energia > 0.3 else Color("ff4f5e"))
+	(barra_e.get_theme_stylebox("fill") as StyleBoxFlat).bg_color = ce
+	barra_e.modulate.a = 1.0 if energia > 0.3 else 0.65 + 0.35 * pulso
+	lbl_multi.text = "x%d" % m
+	lbl_multi.label_settings.font_color = Color("ff9f45") if f else [Color.WHITE, Color("34e0d0"), Color("a98bff"), Color("ff5fa8")][min(m, 4) - 1]
+	barra_m.value = COMBO_PASO if combo >= COMBO_PASO * (MULTI_MAX - 1) else combo % COMBO_PASO
+	var lista := carga >= FURIA_NOTAS and not f
+	if f:
+		barra_f.value = (furia_fin - t) / (FURIA_PULSOS * 60.0 / float(datos.bpm))
+		lbl_furia.text = "¡FURIA! x2"
+	else:
+		barra_f.value = float(carga) / FURIA_NOTAS
+		lbl_furia.text = "¡TOCA: FURIA!" if lista else "FURIA %d/%d" % [carga, FURIA_NOTAS]
+	barra_f.scale = Vector2.ONE * (1.0 + (0.06 * pulso if lista else 0.0))
+	barra_f.modulate.a = 1.0 if lista or f else 0.75
+	# carretera encendida, llamas en los bordes y resplandor
+	luz_furia.color.a = lerp(luz_furia.color.a, (0.10 + 0.08 * pulso) if f else 0.0, min(1.0, dt * 8.0))
+	mat_camino.albedo_color = mat_camino.albedo_color.lerp(Color(2.2, 0.75, 0.3) if f else Color(0.75, 0.7, 0.9), min(1.0, dt * 6.0))
+	for ll in llamas:
+		ll.emitting = f
+	velo.color.a = max(0.0, velo.color.a - dt * 1.6)
+
+func _llama(x: float) -> CPUParticles3D:
+	var ch := CPUParticles3D.new()
+	ch.emitting = false; ch.amount = 70; ch.lifetime = 0.7
+	ch.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX; ch.emission_box_extents = Vector3(0.25, 0.05, 17)
+	ch.direction = Vector3(0, 1, 0); ch.spread = 12; ch.initial_velocity_min = 2.0; ch.initial_velocity_max = 4.5
+	ch.gravity = Vector3.ZERO; ch.scale_amount_min = 0.7; ch.scale_amount_max = 1.6
+	var baja := Curve.new(); baja.add_point(Vector2(0, 1)); baja.add_point(Vector2(1, 0.1))
+	ch.scale_amount_curve = baja
+	var gr := Gradient.new()
+	gr.offsets = PackedFloat32Array([0.0, 0.35, 1.0]); gr.colors = PackedColorArray([Color("fff2a0"), Color("ff9f45"), Color(1.0, 0.2, 0.15, 0.0)])
+	ch.color_ramp = gr
+	var q := QuadMesh.new(); q.size = Vector2(0.55, 0.55)
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true; m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	q.material = m; ch.mesh = q
+	ch.position = Vector3(x, 0.1, -13)
+	return ch
+
+func _barra_hud(color: Color, padre: Control) -> ProgressBar:
+	var b := ProgressBar.new()
+	b.show_percentage = false; b.max_value = 1.0; b.step = 0.0; b.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var fo := StyleBoxFlat.new(); fo.bg_color = Color("1b0d3a", 0.75); fo.border_color = Color("1b0d3a"); fo.set_border_width_all(5)
+	var ll := StyleBoxFlat.new(); ll.bg_color = color; ll.border_color = Color("1b0d3a"); ll.set_border_width_all(5)
+	b.add_theme_stylebox_override("background", fo); b.add_theme_stylebox_override("fill", ll)
+	padre.add_child(b)
+	return b
+
+func _hud_dedos(raiz: Control) -> void:
+	hud_dedos = Control.new(); hud_dedos.set_anchors_preset(Control.PRESET_FULL_RECT); hud_dedos.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	raiz.add_child(hud_dedos)
+	luz_furia = ColorRect.new(); luz_furia.color = Color(1.0, 0.45, 0.1, 0.0); luz_furia.set_anchors_preset(Control.PRESET_FULL_RECT)
+	luz_furia.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_dedos.add_child(luz_furia)
+	# energía, de pie a la izquierda
+	barra_e = _barra_hud(Color("3ccf7a"), hud_dedos)
+	barra_e.fill_mode = ProgressBar.FILL_BOTTOM_TO_TOP; barra_e.value = 1.0
+	barra_e.set_anchors_preset(Control.PRESET_TOP_LEFT); barra_e.position = Vector2(26, 330); barra_e.size = Vector2(36, 380)
+	var le := _lbl(18, Color.WHITE, 8); le.text = "ENERGÍA"; le.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	le.position = Vector2(20, 292); hud_dedos.add_child(le)
+	# multiplicador, a la derecha del XP, con lo que falta para subir
+	lbl_multi = _lbl(64, Color.WHITE, 14)
+	lbl_multi.set_anchors_preset(Control.PRESET_TOP_RIGHT); lbl_multi.offset_left = -160; lbl_multi.offset_right = -16; lbl_multi.offset_top = 140; lbl_multi.offset_bottom = 220
+	hud_dedos.add_child(lbl_multi)
+	barra_m = _barra_hud(Color("ffd23f"), hud_dedos); barra_m.max_value = COMBO_PASO
+	barra_m.set_anchors_preset(Control.PRESET_TOP_RIGHT); barra_m.offset_left = -148; barra_m.offset_right = -28; barra_m.offset_top = 226; barra_m.offset_bottom = 248
+	# botón de FURIA, abajo, debajo de las casillas: se va llenando y se vacía mientras dura
+	barra_f = _barra_hud(Color("ff7a2f"), hud_dedos)
+	barra_f.set_anchors_preset(Control.PRESET_CENTER_BOTTOM); barra_f.offset_left = -220; barra_f.offset_right = 220; barra_f.offset_top = -136; barra_f.offset_bottom = -36
+	barra_f.pivot_offset = Vector2(220, 50)
+	lbl_furia = _lbl(36, Color.WHITE, 12); lbl_furia.set_anchors_preset(Control.PRESET_FULL_RECT)
+	barra_f.add_child(lbl_furia)
+
+# el botón solo cuenta cuando la FURIA está llena; si no, ese sitio sigue siendo parte de las tiras
+func _en_boton_furia(pos: Vector2) -> bool:
+	return carga >= FURIA_NOTAS and not _en_furia(_ahora_toque()) and barra_f.get_global_rect().has_point(pos)
+
 func _fallo() -> void:
 	fallado = true
 	jugando = false
 	var tw := create_tween()
 	tw.tween_property(musica, "volume_db", -40.0, 0.4)
 	tw.tween_callback(musica.stop)
-	_palabra("¡FALLO!", Color("ff4f5e"))
+	_palabra("¡SIN ENERGÍA!", Color("ff4f5e"))
 	await get_tree().create_timer(1.2).timeout
 	_terminar(false)
 
@@ -931,7 +1095,12 @@ func _terminar(ganado: bool) -> void:
 	if mundo:
 		mundo.visible = false
 	hud.visible = false
-	terminado.emit(ganado, {"desfase": desfase, "pasos": pasos, "total": notas.size(), "combo": mejor, "notas": cuenta_notas, "puntos": puntos, "modo": modo, "puerta": puerta})
+	terminado.emit(ganado, {"desfase": desfase, "pasos": pasos, "total": notas.size(), "combo": mejor, "notas": cuenta_notas, "puntos": puntos, "xp": xp, "estrellas": _estrellas_xp(), "modo": modo, "puerta": puerta})
+
+# estrellas del modo dedos al terminar la canción, por XP
+func _estrellas_xp() -> int:
+	var base := float(notas.size() * int(NOTAS[0][3]))
+	return 3 if xp >= base * XP_ESTRELLAS[1] else (2 if xp >= base * XP_ESTRELLAS[0] else 1)
 
 func parar() -> void:
 	jugando = false
@@ -946,17 +1115,25 @@ func _input(ev: InputEvent) -> void:
 		return
 	if ev is InputEventScreenTouch:
 		if ev.pressed:
+			if _en_boton_furia(ev.position):
+				dedos_en[ev.index] = DEDO_BOTON
+				_pulsar_furia()
+				return
 			var l := _tira_en(ev.position.x)
 			dedos_en[ev.index] = l
 			_tocar(l)
 		else:
 			dedos_en.erase(ev.index)
 	elif ev is InputEventScreenDrag:
+		if dedos_en.get(ev.index, -1) == DEDO_BOTON:
+			return
 		var l2 := _tira_en(ev.position.x)
 		if dedos_en.get(ev.index, -1) != l2:
 			dedos_en[ev.index] = l2
 			pulsado[l2] = max(pulsado[l2], 0.6)
 	elif ev is InputEventKey and ev.pressed and not ev.echo:
+		if ev.keycode == KEY_SPACE:
+			_pulsar_furia()
 		var teclas := {KEY_D: 0, KEY_F: 1, KEY_J: 2, KEY_K: 3}
 		if teclas.has(ev.keycode):
 			dedos_en[100 + teclas[ev.keycode]] = teclas[ev.keycode]
