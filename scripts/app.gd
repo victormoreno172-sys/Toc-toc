@@ -14,6 +14,7 @@ const VERDE := Color("3ccf7a")
 const CANCIONES := [["Himno de la Alegría", "Beethoven", "portada_ciudad"], ["Jingle Bells", "Tradicional", "portada_nieve"], ["Para Elisa", "Beethoven", "portada_playa"], ["El rey de la montaña", "Grieg", "portada_cerrojo"]]
 const MUNDOS := ["Calle Neón", "Pueblo Nevado", "Playa del Sol"]
 const PUERTAS_MUNDO := 12
+const PIXEL := 3          # cada píxel del juego 3D ocupa 3x3 píxeles de pantalla
 
 var juego: Node3D
 var capa: CanvasLayer
@@ -31,8 +32,25 @@ var captura := {}
 func _ready() -> void:
 	fuente = load("res://fuentes/Silkscreen-Bold.ttf")
 	prog.load("user://progreso.cfg")
+	# la partida se dibuja en 3D a baja resolución y se amplía sin suavizar: pixel art 3D
+	var capa3d := CanvasLayer.new()
+	capa3d.layer = -1
+	add_child(capa3d)
+	var cont := SubViewportContainer.new()
+	cont.set_anchors_preset(Control.PRESET_FULL_RECT)
+	cont.stretch = true
+	cont.stretch_shrink = PIXEL
+	cont.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	var sm := ShaderMaterial.new()
+	sm.shader = load("res://shaders/pixel3d.gdshader")
+	cont.material = sm
+	capa3d.add_child(cont)
+	var vp3d := SubViewport.new()
+	vp3d.msaa_3d = Viewport.MSAA_DISABLED
+	vp3d.handle_input_locally = false
+	cont.add_child(vp3d)
 	juego = load("res://scripts/juego.gd").new()
-	add_child(juego)
+	vp3d.add_child(juego)
 	juego.terminado.connect(_final)
 	capa = CanvasLayer.new()
 	capa.layer = 5

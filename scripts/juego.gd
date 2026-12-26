@@ -552,7 +552,8 @@ func _lbl(tam: int, color := Color.WHITE, borde := 10) -> Label:
 
 func _hud() -> void:
 	hud = CanvasLayer.new()
-	add_child(hud)
+	# el marcador va en la pantalla grande, a resolución completa, encima del 3D pixelado
+	get_tree().root.add_child.call_deferred(hud)
 	var raiz := Control.new(); raiz.set_anchors_preset(Control.PRESET_FULL_RECT); raiz.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(raiz)
 	lbl_titulo = _lbl(26, Color.WHITE, 8)
@@ -698,7 +699,7 @@ func _process(dt: float) -> void:
 				break
 	_mover(t, dt, B)
 	if captura and captura.has("t") and t >= captura.t:
-		get_viewport().get_texture().get_image().save_png(captura.archivo)
+		get_tree().root.get_texture().get_image().save_png(captura.archivo)
 		get_tree().quit()
 
 func _mover(t: float, dt: float, B: float) -> void:
