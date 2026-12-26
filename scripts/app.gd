@@ -812,59 +812,6 @@ func _ajustes() -> void:
 	b.pressed.connect(a.queue_free)
 	v.add_child(b)
 
-# Ajustar ritmo (como en los juegos de ritmo de verdad): suenan 16 golpes y tocas a la vez.
-# La diferencia media entre tus toques y los golpes es el retraso de tu móvil o tus auriculares.
-const CLIC_BPM := 100.0
-var cal: Dictionary = {}
-
-func _calibrar() -> void:
-	var c := Control.new(); c.set_anchors_preset(Control.PRESET_FULL_RECT)
-	raiz.add_child(c)
-	var velo := ColorRect.new(); velo.color = Color(TINTA, 0.85); velo.set_anchors_preset(Control.PRESET_FULL_RECT)
-	c.add_child(velo)
-	var v := _vbox(24); v.set_anchors_preset(Control.PRESET_CENTER); v.offset_left = -300; v.offset_right = 300; v.offset_top = -380; v.offset_bottom = 380
-	c.add_child(v)
-	var t := _lbl("AJUSTAR RITMO", 40, Color.WHITE, 10); t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(t)
-	var e := _texto("Toca el botón justo cuando suene cada golpe. Con los auriculares que uses para jugar.", 22, Color("e8dcff"))
-	e.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(e)
-	var b := _boton("TOC", ROSA, Color.WHITE, 70, 300)
-	v.add_child(b)
-	var info := _lbl("", 24, Color.WHITE); info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(info)
-	var jp := AudioStreamPlayer.new(); jp.stream = load("res://musica/clic.ogg"); c.add_child(jp)
-	cal = {"capa": c, "jugador": jp, "toques": [], "info": info}
-	b.button_down.connect(_toque_cal)
-	jp.finished.connect(_fin_cal)
-	jp.play()
-	info.text = "Escucha y toca..."
-
-func _toque_cal() -> void:
-	var jp: AudioStreamPlayer = cal.jugador
-	var t := jp.get_playback_position() + AudioServer.get_time_since_last_mix() - AudioServer.get_output_latency()
-	var B := 60.0 / CLIC_BPM
-	var k: float = round((t - 1.0) / B)
-	if k < 2 or k > 15:      # los dos primeros golpes son para coger el ritmo
-		return
-	cal.toques.append(t - (1.0 + k * B))
-	cal.info.text = "%d / 14" % cal.toques.size()
-
-func _fin_cal() -> void:
-	var tq: Array = cal.toques
-	if tq.size() < 6:
-		cal.info.text = "Pocos toques. Vuelve a intentarlo."
-		await get_tree().create_timer(1.6).timeout
-		cal.capa.queue_free()
-		return
-	tq.sort()
-	var med: float = tq[tq.size() / 2]
-	prog.set_value("p", "desfase", med)
-	_guardar()
-	juego.desfase = med
-	cal.capa.queue_free()
-	_toast("Ritmo ajustado: %+d ms" % int(round(med * 1000)))
-
 func _aviso() -> void:
 	var pan := _panel(AMARILLO)
 	pan.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
@@ -906,13 +853,3 @@ func _buscar_version() -> void:
 		b.pressed.connect(_abrir_descarga)
 		raiz.add_child(b)
 
-func _version_lista(_r: int, codigo: int, _h: PackedStringArray, cuerpo: PackedByteArray, mia: int) -> void:
-	if codigo != 200:
-		return
-	var w = JSON.parse_string(cuerpo.get_string_from_utf8())
-	if w is Dictionary and int(w.get("build", 0)) > mia:
-		var b := _boton("¡ACTUALIZAR!", VERDE, Color.WHITE, 30, 84)
-		b.set_anchors_preset(Control.PRESET_CENTER_TOP)
-		b.offset_left = -200; b.offset_right = 200; b.offset_top = 230; b.offset_bottom = 314
-		b.pressed.connect(_abrir_descarga)
-		raiz.add_child(b)

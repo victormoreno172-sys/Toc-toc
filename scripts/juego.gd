@@ -1,12 +1,13 @@
 extends Node3D
 signal terminado(ganado: bool, info: Dictionary)
-# Toc Toc · la partida en 3D con arte pixel (todo dibujado por código, en pixel/).
-# Escenario 1: calle de neón con edificios. A mitad de canción, salto al espacio.
+# Toc Toc · la partida en 3D: carretera, baldosas y luces hechas por código; decorado y personajes
+# con los dibujos de Nano Banana (recortados en pixel/) mirando siempre a la cámara.
+# Cada canción tiene 2 escenarios: el segundo entra en la parte «final».
 
 const LW := 1.7          # ancho de cada tira
 const SP := 16.0         # metros por segundo hacia la cámara (Difícil va más rápido)
 var vel := SP
-var desfase := 0.0       # ajuste de ritmo del jugador (segundos), de «Ajustar ritmo»
+var desfase := 0.0       # ajuste automático del ritmo (segundos), aprendido de los toques
 var dedos_en := {}       # dedo -> tira donde está apoyado (para mantener y deslizar)
 const LEAD := 2.2        # segundos que tarda una baldosa en llegar desde el fondo
 const LARGO := 230.0     # largo del tramo de escenario que se repite (llega casi al horizonte)
@@ -445,7 +446,7 @@ func _montar_escena(e: String, w: float) -> void:
 				md.position = Vector3((1 if i % 2 else -1) * rm.randf_range(w / 2 + 2.5, 8.0), rm.randf_range(2.5, 5.0), -rm.randf_range(5, LARGO))
 				g.add_child(md); _repetir(md)
 			var r := RandomNumberGenerator.new(); r.seed = 7
-			for i in 14:
+			for i in 6:
 				var pz := _sprite("pez_amarillo" if i % 2 else "pez_rosa", r.randf_range(0.5, 0.9))
 				pz.position = Vector3((1 if i % 2 else -1) * r.randf_range(w / 2 + 2.0, 9.0), r.randf_range(2.0, 5.0), -r.randf_range(5, LARGO))
 				pz.flip_h = i % 2 == 0
