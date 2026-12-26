@@ -724,7 +724,8 @@ func _ahora() -> float:
 		reloj += (ms - reloj_ms) / 1000.0
 		reloj += (medido - reloj) * 0.08
 	reloj_ms = ms
-	return reloj + ADELANTO_VISUAL
+	# el ajuste mueve a la vez las baldosas y la puntuación: baldosa en la casilla = sonido = ¡PERFECTO!
+	return reloj + ADELANTO_VISUAL - desfase
 
 # Momento del toque para puntuar: el ajuste de ritmo (retraso del dedo y de los auriculares) solo se aplica aquí
 func _ahora_toque() -> float:
@@ -881,8 +882,9 @@ func _sonar(k: int) -> void:
 	v.stream = sonidos[k]
 	v.play()
 
-# Ajuste automático del toque: cada móvil tarda distinto en registrar el dedo. Se mira la desviación
-# típica (mediana) de los últimos toques y se corrige poco a poco hasta que lo que ves = ¡PERFECTO!
+# Ajuste automático del ritmo: cada móvil (y cada auricular) tarda distinto en sonar y en registrar el dedo.
+# Se mira la desviación típica (mediana) de los últimos toques, que se hacen con la música, y se corrige
+# poco a poco el reloj del juego: así la baldosa llega a la casilla justo cuando suena la nota.
 var errores: Array = []
 
 func _ajustar_toque(d: float) -> void:
@@ -892,7 +894,7 @@ func _ajustar_toque(d: float) -> void:
 	if errores.size() >= 5:
 		var o := errores.duplicate(); o.sort()
 		var med: float = o[o.size() / 2]
-		desfase = clamp(desfase - med * 0.3, -0.3, 0.3)
+		desfase = clamp(desfase - med * 0.2, -0.3, 0.3)
 
 func _acierto(n: Dictionary, d: float, toque := false) -> void:
 	if toque:
