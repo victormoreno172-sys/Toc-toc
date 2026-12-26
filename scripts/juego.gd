@@ -733,7 +733,7 @@ func _ahora() -> float:
 	# el ajuste mueve a la vez las baldosas y la puntuación: baldosa en la casilla = sonido = ¡PERFECTO!
 	return reloj + ADELANTO_VISUAL - desfase
 
-# Momento del toque para puntuar: el ajuste de ritmo (retraso del dedo y de los auriculares) solo se aplica aquí
+# Momento del toque para puntuar: el mismo reloj que las baldosas (el ajuste mueve las dos cosas a la vez)
 func _ahora_toque() -> float:
 	return reloj + ADELANTO_VISUAL - desfase
 
