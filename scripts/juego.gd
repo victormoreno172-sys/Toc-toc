@@ -129,58 +129,25 @@ func _sprite(n: String, alto: float, cara := false) -> Sprite3D:
 	s.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	return s
 
-# modelos 3D hechos con herramientas/a3d.py (miden 1 de alto, apoyados en el suelo)
-var mallas := {}
-var mat_modelo: StandardMaterial3D
+# Decorado: dibujos planos que siempre miran a la cámara (como en Octopath o Paper Mario), con una
+# sombra suave en el suelo para que no parezcan recortes pegados.
+var mat_sombra: StandardMaterial3D
 
-func _malla(n: String) -> Mesh:
-	if not mallas.has(n):
-		var ruta := "res://modelos/%s.glb" % n
-		mallas[n] = null
-		if ResourceLoader.exists(ruta):
-			var esc: PackedScene = load(ruta)
-			var ins := esc.instantiate()
-			var mi: Array = ins.find_children("*", "MeshInstance3D", true, false)
-			if mi.size() > 0:
-				var me: Mesh = (mi[0] as MeshInstance3D).mesh
-				var mt = me.surface_get_material(0)
-				if mt is StandardMaterial3D and (mt as StandardMaterial3D).albedo_texture:
-					# modelo de la Fábrica 3D: textura del dibujo con luz suave y bordes de píxel
-					var sm := mt as StandardMaterial3D
-					sm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-					sm.roughness = 1.0
-					sm.metallic = 0.0
-					sm.metallic_specular = 0.2
-					sm.set_meta("propio", true)
-				if mt is StandardMaterial3D and (mt as StandardMaterial3D).resource_name == "ia":
-					# figura de la IA (TripoSR): colores por vértice con luz real, sin brillo
-					var sm2 := StandardMaterial3D.new()
-					sm2.vertex_color_use_as_albedo = true
-					sm2.roughness = 1.0
-					sm2.metallic_specular = 0.15
-					sm2.set_meta("propio", true)
-					me.surface_set_material(0, sm2)
-				mallas[n] = me
-			ins.free()
-	return mallas[n]
-
-func _pieza(n: String, alto: float) -> Node3D:
-	var m := _malla(n)
-	if m == null:
-		return _sprite(n, alto)
-	if mat_modelo == null:
-		mat_modelo = StandardMaterial3D.new()
-		mat_modelo.vertex_color_use_as_albedo = true
-		mat_modelo.roughness = 1.0
-		# el sombreado de cada cara ya va pintado en el modelo: así salen los colores exactos del dibujo
-		mat_modelo.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	var mi := MeshInstance3D.new()
-	mi.mesh = m
-	var mt = m.surface_get_material(0)
-	if not (mt is StandardMaterial3D and mt.has_meta("propio")):
-		mi.material_override = mat_modelo
-	mi.scale = Vector3.ONE * alto
-	return mi
+func _pieza(n: String, alto: float, lado := 1) -> Node3D:
+	var g := Node3D.new()
+	var s := _sprite(n, alto)
+	s.flip_h = lado > 0 and not n.begins_with("pez")
+	g.add_child(s)
+	if mat_sombra == null:
+		mat_sombra = _mat(T("sombra"))
+		mat_sombra.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat_sombra.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat_sombra.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
+	var ancho: float = s.texture.get_width() * s.pixel_size
+	var sb := _plano(Vector2(ancho * 0.95, ancho * 0.45), mat_sombra)
+	sb.position = Vector3(0, 0.02, 0)
+	g.add_child(sb)
+	return g
 
 func _caja(tam: Vector3, m: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
@@ -339,10 +306,8 @@ func _montar_mundo() -> void:
 		for l in 2:
 			var s := Node3D.new()
 			for cara in ["normal", "pisa", "feliz"]:
-				var p := _pieza("pie_%s_%s" % [["izq", "der"][l], cara], 0.85)
+				var p := _sprite("pie_%s_%s" % [["izq", "der"][l], cara], 0.85, true)
 				p.name = cara
-				if p is MeshInstance3D:
-					p.rotation_degrees.x = -38.0
 				p.visible = cara == "normal"
 				s.add_child(p)
 			s.position = Vector3((-w / 2 + (l + 0.5) * LW) * 0.8, 0.1, 3.3)
@@ -370,54 +335,57 @@ func _ciudad(g: Node3D, w: float, casas: bool) -> void:
 		for lado in [-1, 1]:
 			var z := -1.0
 			while z > -LARGO:
-				var s := _pieza("casa_nieve%d" % r.randi_range(0, 1), r.randf_range(3.6, 4.6))
-				s.position = Vector3(lado * (w / 2 + r.randf_range(7.0, 8.5)), 0, z)
-				s.rotation_degrees.y = -lado * 25.0
+				var s := _pieza("casa_nieve%d" % r.randi_range(0, 1), 4.2, lado)
+				s.position = Vector3(lado * (w / 2 + 7.5), 0, z)
 				g.add_child(s); _repetir(s)
-				z -= r.randf_range(5.5, 7.5)
+				z -= 9.0
 		return
-	# edificios de neón mirando a la calle, uno pegado a otro
+	# edificios: fachadas giradas 50° hacia la cámara (no de canto), en diente de sierra
 	for lado in [-1, 1]:
-		var z := 0.0
+		var z := -2.0
 		while z > -LARGO:
-			var nb := "edificio%d" % r.randi_range(0, 7)
-			var alto_e := r.randf_range(6.0, 10.5) if L == 2 else r.randf_range(9.0, 15.0)
-			var s := _pieza(nb, alto_e)
-			s.rotation_degrees.y = -90.0 * lado
-			var ancho: float = (s as MeshInstance3D).mesh.get_aabb().size.x * alto_e if s is MeshInstance3D else 4.0
-			s.position = Vector3(lado * (w / 2 + 5.6), 0, z - ancho / 2)
+			var alto_e := r.randf_range(6.5, 9.5) if L == 2 else r.randf_range(9.0, 13.0)
+			var s := _sprite("edificio%d" % r.randi_range(0, 7), alto_e)
+			s.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+			s.rotation_degrees.y = -lado * 50.0
+			var ancho: float = s.texture.get_width() * s.pixel_size
+			s.position = Vector3(lado * (w / 2 + 5.0 + ancho * 0.32), 0, z)
 			g.add_child(s); _repetir(s)
-			z -= ancho + 0.1
+			z -= ancho * 0.77 + 0.3
 
 func _cosas(g: Node3D, w: float, lista: Array, semilla: int, cerca := 1.2, lejos := 8.0) -> void:
 	# lista: [[nombre, alto mínimo, alto máximo, peso], ...]
-	# Se colocan como un decorado de verdad: fila de cosas pequeñas junto a la carretera,
-	# fila media a ritmo fijo y fila de cosas grandes detrás, sin pisarse y en espejo a los dos lados.
+	# Orden fijo, como un decorado: farolas en espejo a ritmo constante pegadas a la carretera,
+	# una fila de cosas medianas con hueco entre ellas y unas pocas grandes al fondo.
 	var r := RandomNumberGenerator.new(); r.seed = semilla
-	var filas := {"peq": [], "med": [], "gran": []}
+	var luces: Array = []; var med: Array = []; var gran: Array = []
 	for c in lista:
-		var f := "peq" if c[2] <= 1.3 else ("med" if c[2] <= 2.6 else "gran")
+		var n: String = c[0]
+		var dest: Array = luces if (n.begins_with("farol") or n == "antorcha") else (gran if c[2] > 2.6 else med)
 		for k in c[3]:
-			filas[f].append(c)
-	var conf := {"peq": [cerca, 4.5, 0.7], "med": [cerca + 1.4, 7.0, 0.9], "gran": [cerca + 3.4, 5.0, 1.0]}
-	for f in ["peq", "med", "gran"]:
-		var bolsa: Array = filas[f]
+			dest.append(c)
+	if not luces.is_empty():
+		var z := -3.0
+		while z > -LARGO:
+			var c: Array = luces[0]
+			for lado in [-1, 1]:
+				var s := _pieza(c[0], c[2], lado)
+				s.position = Vector3(lado * (w / 2 + 0.9), 0, z)
+				g.add_child(s); _repetir(s)
+			z -= 12.0
+	for fila in [[med, cerca + 1.6, 8.0, 0.75], [gran, cerca + 4.6, 10.0, 0.8]]:
+		var bolsa: Array = fila[0]
 		if bolsa.is_empty():
 			continue
-		var x0: float = conf[f][0]; var paso: float = conf[f][1]; var lleno: float = conf[f][2]
 		for lado in [-1, 1]:
-			var z := -1.5 - (paso * 0.5 if lado == 1 else 0.0)
+			var z := -6.0 - (float(fila[2]) * 0.5 if lado == 1 else 0.0)
 			while z > -LARGO:
-				if r.randf() < lleno:
+				if r.randf() < float(fila[3]):
 					var c: Array = bolsa[r.randi_range(0, bolsa.size() - 1)]
-					var alto := r.randf_range(c[1], c[2])
-					var s := _pieza(c[0], alto)
-					var extra := r.randf_range(0, 0.6) if f != "med" else 0.0
-					s.position = Vector3(lado * (w / 2 + x0 + extra + (alto * 0.25 if f == "gran" else 0.0)), 0, z + r.randf_range(-0.4, 0.4))
-					if s is MeshInstance3D:
-						s.rotation_degrees.y = -lado * r.randf_range(15, 35)
+					var s := _pieza(c[0], (float(c[1]) + float(c[2])) * 0.5, lado)
+					s.position = Vector3(lado * (w / 2 + float(fila[1]) + r.randf_range(0, 0.5)), 0, z)
 					g.add_child(s); _repetir(s)
-				z -= paso + (r.randf_range(-0.6, 0.6) if f != "med" else 0.0)
+				z -= float(fila[2])
 
 func _particulas(g: Node3D, que: String) -> void:
 	var p := CPUParticles3D.new()
@@ -469,7 +437,7 @@ func _montar_escena(e: String, w: float) -> void:
 		"mar":
 			_cosas(g, w, [["coral_rosa", 1.8, 3.0, 3], ["coral_naranja", 1.8, 3.0, 3], ["alga", 2.4, 3.8, 3], ["concha", 0.6, 0.7, 1], ["tortuga", 1.0, 1.2, 1], ["pulpo", 1.2, 1.4, 1], ["cofre_hundido", 1.0, 1.2, 1], ["ancla", 1.4, 1.6, 1], ["estrella_roja", 0.6, 0.7, 1], ["erizo", 0.6, 0.7, 1], ["cangrejo_rojo", 0.6, 0.7, 1]], 53)
 			var rm := RandomNumberGenerator.new(); rm.seed = 9
-			for i in 8:
+			for i in 4:
 				var md := _sprite("medusa" if i % 2 else "pez_globo", rm.randf_range(0.9, 1.3))
 				md.position = Vector3((1 if i % 2 else -1) * rm.randf_range(w / 2 + 2.5, 8.0), rm.randf_range(2.5, 5.0), -rm.randf_range(5, LARGO))
 				g.add_child(md); _repetir(md)
