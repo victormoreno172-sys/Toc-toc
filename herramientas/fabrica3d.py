@@ -16,7 +16,7 @@ import numpy as np, cv2
 from scipy.spatial import Delaunay
 from scipy.sparse import coo_matrix
 from scipy.sparse.linalg import spsolve
-sys.path.insert(0, "/home/claude/ia")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 def silueta(rgba, lado):
     a = rgba[:, :, 3]
