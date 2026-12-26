@@ -11,7 +11,7 @@ const LILA := Color("a98bff")
 const PAPEL := Color("fffaf2")
 const ROJO := Color("ff4f5e")
 const VERDE := Color("3ccf7a")
-const CANCIONES := [["Ciudad Pop", "Komiku", "portada_ciudad"], ["¡Que viene el pingüino!", "Komiku", "portada_nieve"], ["Capitán Gluglú", "Komiku", "portada_playa"], ["Pelea en la carretera", "Komiku", "portada_cerrojo"]]
+const CANCIONES := [["Ciudad Pop", "Komiku", "portada_ciudad"], ["Acantilado nevado", "Komiku", "portada_nieve"], ["Capitán Gluglú", "Komiku", "portada_playa"], ["Pelea en la carretera", "Komiku", "portada_cerrojo"]]
 const MUNDOS := ["Calle Neón", "Pueblo Nevado", "Playa del Sol"]
 const PUERTAS_MUNDO := 12
 

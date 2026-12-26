@@ -8,7 +8,7 @@ Página con la licencia: https://opengameart.org/content/helice-incredible-adven
 | Puerta | Canción original | Archivo |
 |---|---|---|
 | 1 | Pop City | pop_city |
-| 2 | To be a penguin and be chased by a penguin eater | penguin |
+| 2 | Cliff Road Chill | cliff_road |
 | 3 | Captain Glouglou contest | captain_glouglou |
 | 4 | Road 4 Fight | road4_fight |
 

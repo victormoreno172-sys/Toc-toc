@@ -586,9 +586,9 @@ func empezar(m: String, p := 1, dif := 1) -> void:
 	puerta = p
 	var c := (p - 1) % 4 + 1
 	datos = JSON.parse_string(FileAccess.get_file_as_string("res://musica/puerta%d.json" % c))
-	# suena la canción entera en los dos modos. En dedos lleva dentro un piano que da cada nota que se toca (en
-	# Fácil, solo las del pulso). No se lanza al tocar porque en Android un sonido lanzado así sale siempre tarde.
-	musica.stream = load("res://musica/puerta%d%s.ogg" % [c, "" if m == "pies" else ("_facil" if dif == 0 else "_dedos")])
+	# suena la canción original entera en los dos modos y las notas caen en su melodía. Antes, en dedos, cada nota sonaba al tocarla, pero en Android
+	# un sonido lanzado con el dedo sale siempre tarde: se oía la melodía fuera de la batería.
+	musica.stream = load("res://musica/puerta%d.ogg" % c)
 	ventana = [1.25, 1.0, 0.85][dif]
 	L = 2 if modo == "pies" else 4
 	escenas = PAREJAS[(p - 1) % 4]
@@ -604,7 +604,7 @@ func empezar(m: String, p := 1, dif := 1) -> void:
 				continue
 			if dif == 1 and not _en_seccion(tt, ["estribillo", "final"]):
 				continue
-		notas.append({"t": tt, "l": int(n.l), "hit": 0, "h": float(n.get("h", 0.0)), "par": int(n.get("par", 0))})
+		notas.append({"t": tt, "l": int(n.l), "hit": 0, "h": float(n.get("h", 0.0)), "par": int(n.get("par", 0)), "d": float(n.get("d", 9.0))})
 	vel = SP * (1.2 if dif == 2 else 1.0)
 	if modo == "dedos":
 		_variar_dedos(dif, B)
@@ -648,9 +648,9 @@ func _variar_dedos(dif: int, B: float) -> void:
 		var fuerte := sec in ["estribillo", "final"]
 		var compas := int(floor((n.t - ini_calle) / (4 * B) + 0.001))
 		var en_compas: bool = abs(fmod(n.t - ini_calle + 0.001, 4 * B)) < 0.02
-		# mantener
-		if hueco >= [2.0, 1.5, 1.5][dif] * B and sec != "intro":
-			n.h = hueco - 0.4 * B
+		# mantener: solo si la nota original se sigue oyendo, y mientras se oye
+		if hueco >= [2.0, 1.5, 1.5][dif] * B and sec != "intro" and n.d >= 1.2 * B:
+			n.h = min(hueco - 0.4 * B, n.d)
 			continue
 		# dobles al empezar el compás
 		var toca_doble := false

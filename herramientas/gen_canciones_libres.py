@@ -12,20 +12,14 @@ SALIDA = sys.argv[2] if len(sys.argv) > 2 else os.path.join(AQUI, '..', 'musica'
 SF2 = '/usr/share/sounds/sf2/FluidR3_GM.sf2'
 SR = 44100
 
-# secciones: (nombre, compás en el que empieza). voces: qué pista se toca, por orden de preferencia: primero la
-# melodía y luego los acordes. Nunca la batería. El bajo, solo si en ese compás no hay nada más.
-# extra: cuántas notas a contratiempo caben como mucho en cada compás.
-# En pies, el audio va tal cual lo hizo su autor. En dedos lleva además un piano que da cada nota que se toca: en
-# la grabación original la mitad de esas notas quedan tapadas por el resto y al jugar parece que no suena nada.
+# secciones: (nombre, compás en el que empieza). extra: contratiempos que caben como mucho en cada compás.
+# quita: compases del principio que se saltan (cuando solo hay batería y no habría nada que tocar).
+# El audio va tal cual lo hizo su autor, sin instrumentos añadidos ni filtros: Bictor quiere las notas originales.
 CANCIONES = [
-    ('puerta1', 'pop_city', 1, [('intro', 0), ('calle', 4), ('estribillo', 20), ('final', 28)],
-     ['marimba', 'synthlead2', 'synthlead', 'mellowpiano', 'acoustic', 'onettbass']),
-    ('puerta2', 'penguin', 1, [('intro', 0), ('calle', 2), ('estribillo', 10), ('puente', 22), ('final', 30)],
-     ['trumpet', 'mellowpiano', 'overdriveguitar', 'sawtooth', 'onettbass']),
-    ('puerta3', 'captain_glouglou', 2, [('intro', 0), ('calle', 4), ('estribillo', 20), ('puente', 28), ('final', 36)],
-     ['synthlead2', 'overdriveguitar', 'sawtooth', 'strings2', 'strings3', 'onettbass']),
-    ('puerta4', 'road4_fight', 2, [('intro', 0), ('calle', 4), ('estribillo', 20), ('puente', 28), ('final', 36)],
-     ['synthlead', 'overdriveguitar', 'mellowpiano', 'strings3', 'strings1', 'onettbass']),
+    ('puerta1', 'pop_city', 2, 0, [('intro', 0), ('calle', 4), ('estribillo', 20), ('final', 28)]),
+    ('puerta2', 'cliff_road', 2, 0, [('intro', 0), ('calle', 4), ('estribillo', 16), ('puente', 20), ('final', 24)]),
+    ('puerta3', 'captain_glouglou', 3, 4, [('intro', 0), ('calle', 4), ('estribillo', 16), ('puente', 24), ('final', 32)]),
+    ('puerta4', 'road4_fight', 3, 0, [('intro', 0), ('calle', 4), ('estribillo', 20), ('puente', 28), ('final', 36)]),
 ]
 
 def leer(ruta):
@@ -51,46 +45,76 @@ def tocar(notas, programa, B, tmp):
                    check=True, capture_output=True)
     return leer(tmp + '/c.wav')
 
+# ---- qué notas se oyen de verdad. El MIDI dice qué notas hay; la grabación, cuáles se distinguen entre el resto.
+N = 4096
+FREC = np.fft.rfftfreq(N, 1 / SR)
+ALTAVOZ = (FREC / 350) ** 2 / np.sqrt(1 + (FREC / 350) ** 4)     # un móvil casi no suena por debajo de 350 Hz
+VENTANA = np.hanning(N)
+
+def espectro(x, i):
+    return (np.abs(np.fft.rfft(x[max(0, i):max(0, i) + N] * VENTANA)) * ALTAVOZ) ** 2
+
+def armonicos(nota):
+    f = 440 * 2 ** ((nota - 69) / 12)
+    return sorted({int(round(f * h * N / SR)) + e for h in range(1, 7) for e in (-1, 0, 1) if f * h < 8000})
+
+def notas_claras(mf, x, B):
+    """{pulso: (pista, nota, claridad, segundos que se oye)} con la nota original que mejor se distingue."""
+    x = np.concatenate([np.zeros(N, np.float32), x.mean(1), np.zeros(2 * SR, np.float32)])
+    todas = {}
+    for t in mf.tracks:
+        if t.name in ('drum', 'onettbass'):               # ni batería ni bajo
+            continue
+        a = 0
+        for m in t:
+            a += m.time
+            b = a / mf.ticks_per_beat
+            if m.type == 'note_on' and m.velocity and abs(b * 2 - round(b * 2)) < .01:
+                k = (round(b * 2) / 2, t.name)
+                todas[k] = max(todas.get(k, 0), m.note)
+    normal = np.median([espectro(x, N + int(b * B * SR)).sum() for b, _ in todas])
+    claras, antes = {}, None
+    for b, v in sorted(todas):
+        nota, k, i = todas[b, v], armonicos(todas[b, v]), N + int(b * B * SR)
+        ahora, previo = espectro(x, i + 100), espectro(x, i - N)
+        e, piso = ahora[k].sum(), normal * 1e-4
+        presencia = 10 * np.log10(e / ahora.sum() + 1e-9)            # cuánto de lo que suena es esa nota
+        ataque = 10 * np.log10((e + piso) / (previo[k].sum() + piso))  # cuánto sube al empezar
+        nivel = 10 * np.log10(e / normal + 1e-9)                      # cuánto suena frente al resto de la canción
+        if presencia > -7 and ataque > 4 and nivel > -9:
+            gana = presencia + (2 if v == antes else 0)                # mejor seguir con el mismo instrumento
+            if b not in claras or gana > claras[b][2]:
+                dura = 0.0
+                while dura < 4 and i + int((dura + .1) * SR) + N < len(x) and espectro(x, i + int((dura + .1) * SR))[k].sum() > e / 16:
+                    dura += .05
+                claras[b] = (v, nota, gana, round(dura, 2))
+        if b in claras:
+            antes = claras[b][0]
+    return claras
+
 def fuerza(x):
     return np.sqrt(np.mean(x ** 2))
 
-def hacer(nombre, archivo, extra, partes, voces, tmp):
+def hacer(nombre, archivo, extra, quita, partes, tmp):
     mf = mido.MidiFile(os.path.join(AQUI, 'canciones_cc0', archivo + '.mid'))
     tempo = [m.tempo for t in mf.tracks for m in t if m.type == 'set_tempo'][0]
     B = round(tempo / 1e6, 6)
-    pistas = {}
-    for t in mf.tracks:
-        a, d = 0, {}
-        for m in t:
-            a += m.time
-            if m.type == 'note_on' and m.velocity:
-                b = a / mf.ticks_per_beat
-                d[b] = max(d.get(b, 0), m.note)          # si hay acorde, la nota de arriba
-        if d:
-            pistas[t.name] = d
     original = leer(os.path.join(AUDIO, archivo + '.mp3'))
+    claras = {b - quita * 4: x for b, x in notas_claras(mf, original, B).items() if b >= quita * 4}
+    original = original[int(round(quita * 4 * B * SR)):].copy()
+    if quita:
+        original[:220] *= np.linspace(0, 1, 220)[:, None]
     compases = int(round(len(original) / SR / (4 * B)))
 
-    # ---- qué notas se tocan
-    elegidas = []                                         # (pulso, altura relativa a su pista)
+    # ---- qué notas se tocan: solo las claras
+    elegidas, dura = [], {}
     for c in range(compases):
-        def en(v):
-            return {b: n for b, n in pistas.get(v, {}).items()
-                    if c * 4 <= b < c * 4 + 4 and abs(b * 2 - round(b * 2)) < .01}
-        voz = next((v for v in voces if len(en(v)) >= 2), None) or next((v for v in voces if en(v)), None)
-        if not voz:
-            continue
-        cand = en(voz)
-        parte = [p for p, i in partes if i <= c][-1]
-        fuertes = [b for b in cand if abs(b - round(b)) < .01]
-        if parte == 'intro':
-            fuertes = [b for b in fuertes if abs(b % 2) < .01]
-        flojas = [] if parte in ('intro', 'puente') else [b for b in cand if b not in fuertes and abs(b - round(b)) > .01]
-        # contratiempos: primero los que no tienen vecina en el pulso (son la melodía de verdad)
-        flojas.sort(key=lambda b: ((b - .5 in fuertes) + (b + .5 in fuertes), -(b % 4)))
-        caben = max(extra + (parte == 'final'), 4 - len(fuertes))  # si la melodía va a contratiempo, se respeta
-        for b in fuertes + flojas[:caben]:
-            elegidas.append((b, voz, cand[b]))
+        cand = {b: x for b, x in claras.items() if c * 4 <= b < c * 4 + 4}
+        fuertes = [b for b in cand if b == int(b)]
+        flojas = sorted((b for b in cand if b != int(b)), key=lambda b: -cand[b][2])
+        for b in fuertes + flojas[:max(extra, 4 - len(fuertes))]:
+            elegidas.append((b, cand[b][0], cand[b][1]))
+            dura[b] = cand[b][3]
     elegidas.sort()
     alturas = {v: sorted({n for _, w, n in elegidas if w == v}) for v in {w for _, w, _ in elegidas}}
     dedos, antes, seguidas = [], None, 0
@@ -105,7 +129,7 @@ def hacer(nombre, archivo, extra, partes, voces, tmp):
             l = (l + 1) % 4
         seguidas = seguidas + 1 if antes and l == antes[2] else 1
         antes = (v, n, l)
-        dedos.append({'t': round((b + 4) * B, 4), 'l': l})
+        dedos.append({'t': round((b + 4) * B, 4), 'l': l, 'd': dura[b]})    # d: segundos que se oye la nota
 
     # ---- pies: mismo reparto que siempre (dos pies por pulso; en intro y puente, menos)
     secciones = [{'nombre': 'cuenta', 't': 0.0}] + [{'nombre': p, 't': round((i * 4 + 4) * B, 3)} for p, i in partes]
@@ -134,38 +158,13 @@ def hacer(nombre, archivo, extra, partes, voces, tmp):
     toc = tocar([(k, 76 if k < 3 else 77, .4) for k in range(4)], None, B, tmp)[:antes_n]
     toc = toc * (.5 / np.abs(toc).max())
 
-    # cada pista sube o baja octavas enteras para que el piano quede en la zona que mejor se oye
-    sube = {v: 12 * round((74 - np.median([n for _, w, n in elegidas if w == v])) / 12) for v in alturas}
-    def con_piano(notas):
-        finales = [x[0] for x in notas[1:]] + [1e9]
-        ms = [(b + 4, int(n + sube[v]), round(min(1.5, sig - b), 3)) for (b, v, n), sig in zip(notas, finales)]
-        # cada altura se toca suelta y se iguala de volumen, para que ninguna nota se quede floja
-        clases = sorted({(n, d) for _, n, d in ms})
-        x = tocar([(k * 8, n, d * B / .25) for k, (n, d) in enumerate(clases)], 0, .25, tmp)
-        y = total * .62
-        media = fuerza(y[antes_n:antes_n + len(original)])
-        for b, n, d in ms:
-            a = clases.index((n, d)) * 2 * SR
-            t = x[a:a + int((d * B + .3) * SR)]
-            k = int(round(b * B * SR))
-            t = t[:largo - k]
-            # el piano sigue el volumen de la canción en ese momento, algo por encima
-            sitio = np.clip(fuerza(total[k:k + SR // 8]) * .62, media * .7, media * 2)
-            baja = np.minimum(1, np.arange(len(t), 0, -1) / (.12 * SR))[:, None]
-            y[k:k + len(t)] += t * baja * (1.4 * sitio / fuerza(t[:SR // 8]))
-        return y * min(1, .95 / np.abs(y).max())
-    def guardar(x, final):
-        x = x.copy(); x[:len(toc)] += toc
-        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(SR), '-ac', '2', '-i', '-',
-                        '-c:a', 'libvorbis', '-q:a', '5', os.path.join(SALIDA, nombre + final + '.ogg')],
-                       input=x.tobytes(), check=True)
-    guardar(total, '')                                                                     # pies
-    guardar(con_piano(elegidas), '_dedos')                                                  # dedos: Normal y Difícil
-    guardar(con_piano([e for e in elegidas if abs(e[0] - round(e[0])) < .01]), '_facil')     # dedos: Fácil, solo el pulso
+    total[:len(toc)] += toc
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(SR), '-ac', '2', '-i', '-',
+                    '-c:a', 'libvorbis', '-q:a', '6', os.path.join(SALIDA, nombre + '.ogg')],
+                   input=total.tobytes(), check=True)
     json.dump({'bpm': round(60 / B, 3), 'duracion': round((compases * 4 + 4) * B, 3), 'secciones': secciones,
                'pies': pies, 'dedos': dedos}, open(os.path.join(SALIDA, nombre + '.json'), 'w'), ensure_ascii=False)
-    vacios = [c for c in range(compases) if not any(c * 4 <= b < c * 4 + 4 and b == int(b) for b, _, _ in elegidas)]
-    print('compases sin nota en Fácil:', vacios, '| voces:', {v: sum(w == v for _, w, _ in elegidas) for v in alturas})
+    print('por compás:', [sum(c * 4 <= b < c * 4 + 4 for b, _, _ in elegidas) for c in range(compases)], {v: sum(w == v for _, w, _ in elegidas) for v in alturas})
     print(nombre, archivo, round(60 / B), 'ppm', compases, 'compases', round(largo / SR, 1), 's', len(pies), 'pasos', len(dedos), 'notas')
 
 with tempfile.TemporaryDirectory() as tmp:
