@@ -4,7 +4,7 @@ config_version=5
 [application]
 config/name="Toc Toc"
 config/description="Juego de ritmo: sigue la canción con los pies o con los dedos y abre las puertas de Pasolandia."
-run/main_scene="res://escenas/main.tscn"
+run/main_scene="res://escenas/arranque.tscn"
 config/features=PackedStringArray("4.8", "GL Compatibility")
 boot_splash/bg_color=Color(0.105882, 0.0509804, 0.227451, 1)
 boot_splash/show_image=false

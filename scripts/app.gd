@@ -897,13 +897,14 @@ func _abrir_descarga() -> void:
 	OS.shell_open(WEB + "descargar/")
 
 func _buscar_version() -> void:
-	var mia := _mi_version()
-	if mia <= 0:
-		return
-	var http := HTTPRequest.new()
-	add_child(http)
-	http.request_completed.connect(_version_lista.bind(mia))
-	http.request(WEB + "version.json?n=%d" % Time.get_ticks_msec())
+	# las actualizaciones se bajan solas al abrir (scripts/arranque.gd); aquí solo se avisa si hace falta
+	# instalar una APK nueva porque cambió algo del motor
+	if Engine.has_meta("apk_nueva"):
+		var b := _boton("INSTALA LA VERSIÓN NUEVA", VERDE, Color.WHITE, 26, 84)
+		b.set_anchors_preset(Control.PRESET_CENTER_TOP)
+		b.offset_left = -300; b.offset_right = 300; b.offset_top = 230; b.offset_bottom = 314
+		b.pressed.connect(_abrir_descarga)
+		raiz.add_child(b)
 
 func _version_lista(_r: int, codigo: int, _h: PackedStringArray, cuerpo: PackedByteArray, mia: int) -> void:
 	if codigo != 200:

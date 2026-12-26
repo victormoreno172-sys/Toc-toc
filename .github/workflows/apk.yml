@@ -71,12 +71,15 @@ jobs:
           GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ secrets.APK_CLAVE }}
         run: |
           N=${{ github.run_number }}
-          echo "{\"build\":$N}" > version.json
+          echo "{\"build\":$N,\"apk_min\":$(cat apk_min.txt)}" > version.json
           sed -i "s/^version\/code=.*/version\/code=$N/; s/^version\/name=.*/version\/name=\"0.$N\"/" export_presets.cfg
           mkdir -p build
           ./godot --headless --import || true
           ./godot --headless --export-release "Android" build/TocToc.apk
           ls -la build/TocToc.apk
+          # parche para la actualización automática: todo el juego en un .pck que la app descarga sola
+          ./godot --headless --export-pack "Android" build/parche.pck
+          ls -la build/parche.pck
           rm -f firma.jks
 
       - name: Página de descarga
@@ -86,6 +89,7 @@ jobs:
           cp web/descargar.html site/descargar/index.html
           cp icon.png site/descargar/icono.png
           cp version.json site/version.json
+          cp build/parche.pck site/parche.pck
           echo "window.VER='versión 0.${{ github.run_number }}'" > site/descargar/version.js
           touch site/.nojekyll
       - uses: actions/upload-pages-artifact@v3
