@@ -142,7 +142,17 @@ func _malla(n: String) -> Mesh:
 			var ins := esc.instantiate()
 			var mi: Array = ins.find_children("*", "MeshInstance3D", true, false)
 			if mi.size() > 0:
-				mallas[n] = (mi[0] as MeshInstance3D).mesh
+				var me: Mesh = (mi[0] as MeshInstance3D).mesh
+				var mt = me.surface_get_material(0)
+				if mt is StandardMaterial3D and (mt as StandardMaterial3D).albedo_texture:
+					# modelo de la Fábrica 3D: textura del dibujo con luz suave y bordes de píxel
+					var sm := mt as StandardMaterial3D
+					sm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+					sm.roughness = 1.0
+					sm.metallic = 0.0
+					sm.metallic_specular = 0.2
+					sm.set_meta("propio", true)
+				mallas[n] = me
 			ins.free()
 	return mallas[n]
 
@@ -158,7 +168,9 @@ func _pieza(n: String, alto: float) -> Node3D:
 		mat_modelo.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	var mi := MeshInstance3D.new()
 	mi.mesh = m
-	mi.material_override = mat_modelo
+	var mt = m.surface_get_material(0)
+	if not (mt is StandardMaterial3D and mt.has_meta("propio")):
+		mi.material_override = mat_modelo
 	mi.scale = Vector3.ONE * alto
 	return mi
 
@@ -190,8 +202,8 @@ func _entorno() -> void:
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
 	env.fog_light_color = Color("4a1f7a")
-	env.fog_depth_begin = 40.0
-	env.fog_depth_end = 95.0
+	env.fog_depth_begin = 70.0
+	env.fog_depth_end = 150.0
 	env.fog_sky_affect = 0.0
 	env.glow_enabled = true
 	env.glow_intensity = 0.5

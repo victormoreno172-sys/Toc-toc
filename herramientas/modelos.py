@@ -1,22 +1,17 @@
-# Pasa todos los recortes de los escenarios a modelos 3D con el modo que le va a cada uno.
-import os, sys
+# Pasa todos los recortes de los escenarios a modelos 3D con la Fábrica 3D (inflado Poisson + IA de profundidad).
+# Cada tipo de objeto lleva su grosor: lo redondo, redondo; las fachadas, casi planas con relieve.
+import os, sys, glob
 sys.path.insert(0, os.path.dirname(__file__))
-from a3d import convertir
+from fabrica3d import convertir
 R = os.path.join(os.path.dirname(__file__), "..") + "/"
-GIRAR = "abeto arbol_navidad muneco pinguino farola_nieve farola_neon farola_luna palmera palmera_baja sombrilla antorcha cono hidrante papelera cristal_rosa cristal_cian cupula roca cohete torre alien astronauta robot coral_rosa coral_naranja alga medusa pez_globo iglu castillo pelota coco caracola farolillo palmera_maceta".split()
-CAJA = {"casa_nieve0": .8, "casa_nieve1": .8, "caseta": .8, "socorrista": .8, "maquina": .5, "cabina": .7, "buzon": .6, "carrito": .5, "carrito_helado": .5, "altavoz": .6, "regalos": .7, "cofre_hundido": .6, "hielo": 1.0, "banco": .35, "banco_nieve": .35}
-INFLAR = "reno gato bici patinete flecha bandera tumbona tabla cangrejo estrella_mar cubo trineo valla_nieve baston parabolica rover tortuga pulpo ancla estrella_roja erizo cangrejo_rojo pez_amarillo pez_rosa".split()
+REDONDO = "abeto arbol_navidad muneco pinguino farola_nieve farola_neon farola_luna palmera palmera_baja sombrilla antorcha cono hidrante papelera cristal_rosa cristal_cian cupula roca cohete torre alien astronauta robot coral_rosa coral_naranja alga medusa pez_globo iglu castillo pelota coco caracola farolillo palmera_maceta".split()
+CAJA = "casa_nieve0 casa_nieve1 caseta socorrista maquina cabina buzon carrito carrito_helado altavoz regalos cofre_hundido hielo banco banco_nieve".split()
+PERFIL = "reno gato bici patinete flecha bandera tumbona tabla cangrejo estrella_mar cubo trineo valla_nieve baston parabolica rover tortuga pulpo ancla estrella_roja erizo cangrejo_rojo pez_amarillo pez_rosa".split()
+trabajos = [(n, 1.0, 1.0, 0.9, 160) for n in REDONDO] + [(n, 0.55, 1.3, 0.7, 160) for n in CAJA] + \
+           [(n, 0.6, 1.0, 0.8, 160) for n in PERFIL] + [("edificio%d" % i, 0.22, 1.6, 0.5, 220) for i in range(8)] + \
+           [("pie_%s_%s" % (l, c), 0.55, 0.4, 0.5, 160) for l in ("izq", "der") for c in ("normal", "pisa", "feliz")]
 os.makedirs(R + "modelos", exist_ok=True)
 total = 0
-for n in GIRAR:
-    total += convertir(R + f"pixel/{n}.png", R + f"modelos/{n}.glb", 36, "girar")
-for n, f in CAJA.items():
-    total += convertir(R + f"pixel/{n}.png", R + f"modelos/{n}.glb", 36, "caja", f)
-for n in INFLAR:
-    total += convertir(R + f"pixel/{n}.png", R + f"modelos/{n}.glb", 32, "inflar")
-for i in range(8):
-    total += convertir(R + f"pixel/edificio{i}.png", R + f"modelos/edificio{i}.glb", 72, "caja", 0.3)
-for lado in ("izq", "der"):
-    for cara in ("normal", "pisa", "feliz"):
-        total += convertir(R + f"pixel/pie_{lado}_{cara}.png", R + f"modelos/pie_{lado}_{cara}.glb", 40, "inflar")
-print("modelos hechos, triángulos en total:", total)
+for n, g, rel, det, lado in trabajos:
+    total += convertir(R + f"pixel/{n}.png", R + f"modelos/{n}.glb", g, rel, det, lado)
+print(len(trabajos), "modelos, triángulos en total:", total)

@@ -18,12 +18,13 @@ func _init() -> void:
 		var esc: PackedScene = load("res://modelos/%s.glb" % n)
 		var m := esc.instantiate()
 		raiz.add_child(m)
-		for c in m.find_children("*", "MeshInstance3D", true, false):
-			(c as MeshInstance3D).material_override = mat
+		if not n.begins_with("f_"):
+			for c in m.find_children("*", "MeshInstance3D", true, false):
+				(c as MeshInstance3D).material_override = mat
 		m.position = Vector3(x, 0, 0); m.rotation_degrees.y = giro
 		x += 1.3
 	var cam := Camera3D.new(); raiz.add_child(cam)
-	cam.position = Vector3(0, 1.4, float(nombres.size()) * 1.05); cam.look_at(Vector3(0, 0.45, 0)); cam.fov = 40
+	cam.position = Vector3(0, 0.9, float(nombres.size()) * 0.95); cam.look_at(Vector3(0, 0.5, 0)); cam.fov = 38
 	await process_frame; await process_frame; await process_frame
 	root.get_viewport().get_texture().get_image().save_png(salida)
 	quit()
