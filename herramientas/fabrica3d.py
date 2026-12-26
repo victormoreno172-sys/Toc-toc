@@ -191,8 +191,20 @@ def convertir(entrada, salida, grosor=1.0, relieve=1.0, detras=0.8, lado=160, ia
     usados = np.unique(TT)
     mapa = -np.ones(len(P), int); mapa[usados] = np.arange(len(usados))
     P = P[usados]; TT = mapa[TT]
-    UV = np.vstack([np.c_[V[:, 0] / W, V[:, 1] / H]] * 2)[usados]
     N = normales(P, TT)
+    # Laterales limpios: donde la superficie gira hacia el lado, la textura de frente se estiraría
+    # (sobre todo el contorno negro). Esos puntos toman el color de un poco más hacia dentro.
+    dist = cv2.distanceTransform(mask.astype(np.uint8), cv2.DIST_L2, 5)
+    gx = cv2.Sobel(dist, cv2.CV_32F, 1, 0, ksize=5); gy = cv2.Sobel(dist, cv2.CV_32F, 0, 1, ksize=5)
+    V2 = np.vstack([V, V])[usados]
+    vi = np.clip(V2.astype(int), 0, [W - 1, H - 1])
+    d = np.c_[gx[vi[:, 1], vi[:, 0]], gy[vi[:, 1], vi[:, 0]]]
+    d /= np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-6)
+    lado = np.clip(1 - np.abs(N[:, 2]), 0, 1) ** 1.3
+    hueco = dist[vi[:, 1], vi[:, 0]]
+    mov = np.minimum(lado * max(H, W) * 0.05, np.maximum(hueco + max(H, W) * 0.05 * lado, 0))
+    V2 = V2 + d * mov[:, None]
+    UV = np.c_[V2[:, 0] / W, V2[:, 1] / H]
     guardar_glb(salida, P, N, UV, TT, png_bytes(rgba))
     return len(TT)
 
