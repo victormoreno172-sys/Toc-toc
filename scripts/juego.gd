@@ -643,6 +643,11 @@ func empezar(m: String, p := 1, dif := 1) -> void:
 	cuenta_notas = [0, 0, 0, 0, 0]
 	energia = 1.0; xp = 0; carga = 0; furia_fin = -1.0; ultimo_fallo = -9.0
 	hud_dedos.visible = modo == "dedos"
+	# el XP llega a 5 cifras: algo más pequeño y a la izquierda, para no pisar el multiplicador
+	lbl_pasos.label_settings.font_size = 72 if modo == "dedos" else 84
+	for x in [[lbl_pasos, 150], [lbl_pasos_txt, 260]]:
+		x[0].offset_left = -x[1] - (45 if modo == "dedos" else 0)
+		x[0].offset_right = x[1] - (45 if modo == "dedos" else 0)
 	ultimo_paso = [-9.0, -9.0, -9.0, -9.0]
 	_montar_mundo()
 	mundo.visible = true
