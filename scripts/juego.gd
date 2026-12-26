@@ -782,7 +782,7 @@ func _process(dt: float) -> void:
 				_palabra("¡MANTÉN!", Color("ff4f5e"))
 	if modo == "dedos" and not fallado:
 		for n in notas:
-			if n.hit == 0 and (t - desfase) - n.t > NOTAS[4][1] * ventana:
+			if _vencida(n, t):
 				_fallo()
 				break
 	_mover(t, dt, B)
@@ -993,6 +993,17 @@ func _tira_en(x: float) -> int:
 		if x < borde:
 			return l
 	return L - 1
+
+# Reglas de tiempo en un solo sitio (y probadas con herramientas/prueba_ritmo.gd):
+# una nota solo se da por fallada cuando ya ha pasado todo su margen tardío, igual que el temprano.
+func _vencida(n: Dictionary, t: float) -> bool:
+	return n.hit == 0 and t - float(n.t) > NOTAS[4][1] * ventana
+
+func _grado(d: float) -> int:
+	for i in NOTAS.size():
+		if abs(d) <= NOTAS[i][1] * ventana:
+			return i
+	return -1
 
 func _tocar(l: int) -> void:
 	pulsado[l] = 1.0
