@@ -15,7 +15,8 @@ SR = 44100
 # secciones: (nombre, compás en el que empieza). voces: qué pista se toca, por orden de preferencia: primero la
 # melodía y luego los acordes. Nunca la batería. El bajo, solo si en ese compás no hay nada más.
 # extra: cuántas notas a contratiempo caben como mucho en cada compás.
-# El audio va tal cual lo hizo su autor, sin instrumentos añadidos ni filtros: Bictor los oyó y sonaban mal.
+# En pies, el audio va tal cual lo hizo su autor. En dedos lleva además un piano que da cada nota que se toca: en
+# la grabación original la mitad de esas notas quedan tapadas por el resto y al jugar parece que no suena nada.
 CANCIONES = [
     ('puerta1', 'pop_city', 1, [('intro', 0), ('calle', 4), ('estribillo', 20), ('final', 28)],
      ['marimba', 'synthlead2', 'synthlead', 'mellowpiano', 'acoustic', 'onettbass']),
@@ -133,10 +134,34 @@ def hacer(nombre, archivo, extra, partes, voces, tmp):
     toc = tocar([(k, 76 if k < 3 else 77, .4) for k in range(4)], None, B, tmp)[:antes_n]
     toc = toc * (.5 / np.abs(toc).max())
 
-    total[:len(toc)] += toc
-    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(SR), '-ac', '2', '-i', '-',
-                    '-c:a', 'libvorbis', '-q:a', '6', os.path.join(SALIDA, nombre + '.ogg')],
-                   input=total.tobytes(), check=True)
+    # cada pista sube o baja octavas enteras para que el piano quede en la zona que mejor se oye
+    sube = {v: 12 * round((74 - np.median([n for _, w, n in elegidas if w == v])) / 12) for v in alturas}
+    def con_piano(notas):
+        finales = [x[0] for x in notas[1:]] + [1e9]
+        ms = [(b + 4, int(n + sube[v]), round(min(1.5, sig - b), 3)) for (b, v, n), sig in zip(notas, finales)]
+        # cada altura se toca suelta y se iguala de volumen, para que ninguna nota se quede floja
+        clases = sorted({(n, d) for _, n, d in ms})
+        x = tocar([(k * 8, n, d * B / .25) for k, (n, d) in enumerate(clases)], 0, .25, tmp)
+        y = total * .62
+        media = fuerza(y[antes_n:antes_n + len(original)])
+        for b, n, d in ms:
+            a = clases.index((n, d)) * 2 * SR
+            t = x[a:a + int((d * B + .3) * SR)]
+            k = int(round(b * B * SR))
+            t = t[:largo - k]
+            # el piano sigue el volumen de la canción en ese momento, algo por encima
+            sitio = np.clip(fuerza(total[k:k + SR // 8]) * .62, media * .7, media * 2)
+            baja = np.minimum(1, np.arange(len(t), 0, -1) / (.12 * SR))[:, None]
+            y[k:k + len(t)] += t * baja * (1.4 * sitio / fuerza(t[:SR // 8]))
+        return y * min(1, .95 / np.abs(y).max())
+    def guardar(x, final):
+        x = x.copy(); x[:len(toc)] += toc
+        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(SR), '-ac', '2', '-i', '-',
+                        '-c:a', 'libvorbis', '-q:a', '5', os.path.join(SALIDA, nombre + final + '.ogg')],
+                       input=x.tobytes(), check=True)
+    guardar(total, '')                                                                     # pies
+    guardar(con_piano(elegidas), '_dedos')                                                  # dedos: Normal y Difícil
+    guardar(con_piano([e for e in elegidas if abs(e[0] - round(e[0])) < .01]), '_facil')     # dedos: Fácil, solo el pulso
     json.dump({'bpm': round(60 / B, 3), 'duracion': round((compases * 4 + 4) * B, 3), 'secciones': secciones,
                'pies': pies, 'dedos': dedos}, open(os.path.join(SALIDA, nombre + '.json'), 'w'), ensure_ascii=False)
     vacios = [c for c in range(compases) if not any(c * 4 <= b < c * 4 + 4 and b == int(b) for b, _, _ in elegidas)]

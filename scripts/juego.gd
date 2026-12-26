@@ -586,9 +586,9 @@ func empezar(m: String, p := 1, dif := 1) -> void:
 	puerta = p
 	var c := (p - 1) % 4 + 1
 	datos = JSON.parse_string(FileAccess.get_file_as_string("res://musica/puerta%d.json" % c))
-	# suena la canción original entera en los dos modos y las notas caen en su melodía. Antes, en dedos, cada nota sonaba al tocarla, pero en Android
-	# un sonido lanzado con el dedo sale siempre tarde: se oía la melodía fuera de la batería.
-	musica.stream = load("res://musica/puerta%d.ogg" % c)
+	# suena la canción entera en los dos modos. En dedos lleva dentro un piano que da cada nota que se toca (en
+	# Fácil, solo las del pulso). No se lanza al tocar porque en Android un sonido lanzado así sale siempre tarde.
+	musica.stream = load("res://musica/puerta%d%s.ogg" % [c, "" if m == "pies" else ("_facil" if dif == 0 else "_dedos")])
 	ventana = [1.25, 1.0, 0.85][dif]
 	L = 2 if modo == "pies" else 4
 	escenas = PAREJAS[(p - 1) % 4]
