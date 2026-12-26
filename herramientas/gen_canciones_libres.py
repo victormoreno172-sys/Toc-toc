@@ -11,18 +11,22 @@ AUDIO = sys.argv[1]
 SALIDA = sys.argv[2] if len(sys.argv) > 2 else os.path.join(AQUI, '..', 'musica')
 SF2 = '/usr/share/sounds/sf2/FluidR3_GM.sf2'
 SR = 44100
+PIANO = 1    # General MIDI 1: piano brillante
 
-# secciones: (nombre, compás en el que empieza). voces: qué pista se toca, por orden de preferencia.
-# extra: cuántas notas a contratiempo caben como mucho en cada compás.
+# secciones: (nombre, compás en el que empieza). voces: qué pista se toca, por orden de preferencia: primero la
+# melodía y luego los acordes. Nunca la batería. El bajo solo si en ese compás no hay nada más, y entonces lo que
+# se oye al tocar es la nota marcada, no el bajo.
+# extra: cuántas notas a contratiempo caben como mucho en cada compás. Cada nota
+# que se toca suena además con un piano por delante de la música (PIANO), porque dedos es un juego de piano.
 CANCIONES = [
     ('puerta1', 'pop_city', 1, [('intro', 0), ('calle', 4), ('estribillo', 20), ('final', 28)],
-     ['marimba', 'synthlead2', 'synthlead', 'acoustic', 'onettbass']),
+     ['marimba', 'synthlead2', 'synthlead', 'mellowpiano', 'acoustic', 'onettbass']),
     ('puerta2', 'penguin', 1, [('intro', 0), ('calle', 2), ('estribillo', 10), ('puente', 22), ('final', 30)],
      ['trumpet', 'mellowpiano', 'overdriveguitar', 'sawtooth', 'onettbass']),
     ('puerta3', 'captain_glouglou', 2, [('intro', 0), ('calle', 4), ('estribillo', 20), ('puente', 28), ('final', 36)],
      ['synthlead2', 'overdriveguitar', 'sawtooth', 'strings2', 'strings3', 'onettbass']),
     ('puerta4', 'road4_fight', 2, [('intro', 0), ('calle', 4), ('estribillo', 20), ('puente', 28), ('final', 36)],
-     ['synthlead', 'overdriveguitar', 'mellowpiano', 'onettbass']),
+     ['synthlead', 'overdriveguitar', 'mellowpiano', 'strings3', 'strings1', 'onettbass']),
 ]
 
 def leer(ruta):
@@ -30,19 +34,26 @@ def leer(ruta):
                        check=True, capture_output=True).stdout
     return np.frombuffer(b, np.float32).reshape(-1, 2)
 
-def cuenta(B, tmp):
-    """Un compás con los 4 «toc» de madera."""
+def tocar(notas, programa, B, tmp):
+    """Toca notas (pulso, altura, duración en pulsos) con FluidR3. programa None = percusión."""
     mf = mido.MidiFile(ticks_per_beat=480)
     p = mido.MidiTrack(); mf.tracks.append(p)
+    ch = 9 if programa is None else 0
     p.append(mido.MetaMessage('set_tempo', tempo=int(round(B * 1e6))))
-    for k in range(4):
-        n = 76 if k < 3 else 77
-        p.append(mido.Message('note_on', channel=9, note=n, velocity=120, time=0 if k == 0 else 288))
-        p.append(mido.Message('note_off', channel=9, note=n, velocity=0, time=192))
+    if programa is not None:
+        p.append(mido.Message('program_change', channel=0, program=programa))
+    ev = [(round(b * 480), 1, n) for b, n, _ in notas] + [(round((b + d) * 480), 0, n) for b, n, d in notas]
+    antes = 0
+    for t, on, n in sorted(ev):
+        p.append(mido.Message('note_on' if on else 'note_off', channel=ch, note=n, velocity=115 if on else 0, time=t - antes))
+        antes = t
     mf.save(tmp + '/c.mid')
-    subprocess.run(['fluidsynth', '-ni', '-g', '0.9', '-r', str(SR), '-F', tmp + '/c.wav', SF2, tmp + '/c.mid'],
+    subprocess.run(['fluidsynth', '-ni', '-g', '0.6', '-r', str(SR), '-F', tmp + '/c.wav', SF2, tmp + '/c.mid'],
                    check=True, capture_output=True)
     return leer(tmp + '/c.wav')
+
+def fuerza(x):
+    return np.sqrt(np.mean(x ** 2))
 
 def hacer(nombre, archivo, extra, partes, voces, tmp):
     mf = mido.MidiFile(os.path.join(AQUI, 'canciones_cc0', archivo + '.mid'))
@@ -67,13 +78,10 @@ def hacer(nombre, archivo, extra, partes, voces, tmp):
         def en(v):
             return {b: n for b, n in pistas.get(v, {}).items()
                     if c * 4 <= b < c * 4 + 4 and abs(b * 2 - round(b * 2)) < .01}
-        voz = next((v for v in voces if len(en(v)) >= 2), None)
-        cand = en(voz) if voz else {}
-        if sum(abs(b - round(b)) < .01 for b in cand) < 2:  # melodía muy vacía: se apoya en el bajo o el acorde
-            for v in voces[::-1]:
-                for b, n in en(v).items():
-                    if abs((b % 2)) < .01:
-                        cand.setdefault(b, n)
+        voz = next((v for v in voces if len(en(v)) >= 2), None) or next((v for v in voces if en(v)), None)
+        if not voz:
+            continue
+        cand = en(voz)
         parte = [p for p, i in partes if i <= c][-1]
         fuertes = [b for b in cand if abs(b - round(b)) < .01]
         if parte == 'intro':
@@ -81,8 +89,9 @@ def hacer(nombre, archivo, extra, partes, voces, tmp):
         flojas = [] if parte in ('intro', 'puente') else [b for b in cand if b not in fuertes and abs(b - round(b)) > .01]
         # contratiempos: primero los que no tienen vecina en el pulso (son la melodía de verdad)
         flojas.sort(key=lambda b: ((b - .5 in fuertes) + (b + .5 in fuertes), -(b % 4)))
-        for b in fuertes + flojas[:extra + (parte == 'final')]:
-            elegidas.append((b, voz or voces[-1], cand[b]))
+        caben = max(extra + (parte == 'final'), 4 - len(fuertes))  # si la melodía va a contratiempo, se respeta
+        for b in fuertes + flojas[:caben]:
+            elegidas.append((b, voz, cand[b]))
     elegidas.sort()
     alturas = {v: sorted({n for _, w, n in elegidas if w == v}) for v in {w for _, w, _ in elegidas}}
     dedos, antes, seguidas = [], None, 0
@@ -117,20 +126,40 @@ def hacer(nombre, archivo, extra, partes, voces, tmp):
                 pies.append({'t': t, 'l': 1 - n['l'], 'par': 1, 'o': 0})
     pies.sort(key=lambda n: (n['t'], n['l']))
 
-    # ---- audio: cuenta atrás + canción original entera
+    # ---- audio: cuenta atrás + canción original entera; en dedos, además, las notas que se tocan van marcadas
     antes_n = int(round(4 * B * SR))
-    total = np.zeros((antes_n + len(original) + SR // 2, 2), np.float32)
-    g = 10 ** (-15 / 20) / np.sqrt(np.mean(original ** 2))
-    g = min(g, .95 / np.abs(original).max())
+    largo = antes_n + len(original) + SR // 2
+    total = np.zeros((largo, 2), np.float32)
+    g = min(10 ** (-15 / 20) / fuerza(original), .95 / np.abs(original).max())
     total[antes_n:antes_n + len(original)] = original * g
-    toc = cuenta(B, tmp)[:antes_n]
-    total[:len(toc)] += toc * (.5 / np.abs(toc).max())
-    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(SR), '-ac', '2', '-i', '-',
-                    '-c:a', 'libvorbis', '-q:a', '5', os.path.join(SALIDA, nombre + '.ogg')],
-                   input=total.tobytes(), check=True)
+    toc = tocar([(k, 76 if k < 3 else 77, .4) for k in range(4)], None, B, tmp)[:antes_n]
+    toc = toc * (.5 / np.abs(toc).max())
+
+    # cada pista sube o baja octavas enteras para que la marca quede en la zona que mejor se oye
+    sube = {v: 12 * round((77 - np.median([n for _, w, n in elegidas if w == v])) / 12) for v in alturas}
+    def con_marca(notas):
+        ms = [(b + 4, int(n + sube[v]), min(1.0, sig - b) * .95)
+              for (b, v, n), sig in zip(notas, [x[0] for x in notas[1:]] + [1e9])]
+        capa = np.zeros((largo, 2), np.float32)
+        x = tocar(ms, PIANO, B, tmp)[:largo]
+        capa[:len(x)] = x
+        trozos = np.concatenate([capa[int(b * B * SR):int(b * B * SR) + SR // 8] for b, _, _ in ms])
+        musica = total * .5                               # la canción baja 6 dB y el piano queda por delante
+        y = musica + capa * (2.2 * fuerza(musica[antes_n:]) / fuerza(trozos))
+        return y * min(1, .95 / np.abs(y).max())
+    def guardar(x, final):
+        x = x.copy(); x[:len(toc)] += toc
+        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(SR), '-ac', '2', '-i', '-',
+                        '-c:a', 'libvorbis', '-q:a', '5', os.path.join(SALIDA, nombre + final + '.ogg')],
+                       input=x.tobytes(), check=True)
+    guardar(total, '')                                                        # pies
+    guardar(con_marca(elegidas), '_dedos')                                     # dedos, Normal y Difícil
+    guardar(con_marca([e for e in elegidas if abs(e[0] - round(e[0])) < .01]), '_facil')  # dedos, Fácil: solo el pulso
     json.dump({'bpm': round(60 / B, 3), 'duracion': round((compases * 4 + 4) * B, 3), 'secciones': secciones,
                'pies': pies, 'dedos': dedos}, open(os.path.join(SALIDA, nombre + '.json'), 'w'), ensure_ascii=False)
-    print(nombre, archivo, round(60 / B), 'ppm', compases, 'compases', round(len(total) / SR, 1), 's', len(pies), 'pasos', len(dedos), 'notas')
+    vacios = [c for c in range(compases) if not any(c * 4 <= b < c * 4 + 4 and b == int(b) for b, _, _ in elegidas)]
+    print('compases sin nota en Fácil:', vacios, '| voces:', {v: sum(w == v for _, w, _ in elegidas) for v in alturas})
+    print(nombre, archivo, round(60 / B), 'ppm', compases, 'compases', round(largo / SR, 1), 's', len(pies), 'pasos', len(dedos), 'notas')
 
 with tempfile.TemporaryDirectory() as tmp:
     for c in CANCIONES:
