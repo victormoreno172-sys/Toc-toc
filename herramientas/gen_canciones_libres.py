@@ -11,13 +11,11 @@ AUDIO = sys.argv[1]
 SALIDA = sys.argv[2] if len(sys.argv) > 2 else os.path.join(AQUI, '..', 'musica')
 SF2 = '/usr/share/sounds/sf2/FluidR3_GM.sf2'
 SR = 44100
-PIANO = 1    # General MIDI 1: piano brillante
 
 # secciones: (nombre, compás en el que empieza). voces: qué pista se toca, por orden de preferencia: primero la
-# melodía y luego los acordes. Nunca la batería. El bajo solo si en ese compás no hay nada más, y entonces lo que
-# se oye al tocar es la nota marcada, no el bajo.
-# extra: cuántas notas a contratiempo caben como mucho en cada compás. Cada nota
-# que se toca suena además con un piano por delante de la música (PIANO), porque dedos es un juego de piano.
+# melodía y luego los acordes. Nunca la batería. El bajo, solo si en ese compás no hay nada más.
+# extra: cuántas notas a contratiempo caben como mucho en cada compás.
+# El audio va tal cual lo hizo su autor, sin instrumentos añadidos ni filtros: Bictor los oyó y sonaban mal.
 CANCIONES = [
     ('puerta1', 'pop_city', 1, [('intro', 0), ('calle', 4), ('estribillo', 20), ('final', 28)],
      ['marimba', 'synthlead2', 'synthlead', 'mellowpiano', 'acoustic', 'onettbass']),
@@ -126,7 +124,7 @@ def hacer(nombre, archivo, extra, partes, voces, tmp):
                 pies.append({'t': t, 'l': 1 - n['l'], 'par': 1, 'o': 0})
     pies.sort(key=lambda n: (n['t'], n['l']))
 
-    # ---- audio: cuenta atrás + canción original entera; en dedos, además, las notas que se tocan van marcadas
+    # ---- audio: cuenta atrás + canción original entera; la misma para pies y dedos
     antes_n = int(round(4 * B * SR))
     largo = antes_n + len(original) + SR // 2
     total = np.zeros((largo, 2), np.float32)
@@ -135,26 +133,10 @@ def hacer(nombre, archivo, extra, partes, voces, tmp):
     toc = tocar([(k, 76 if k < 3 else 77, .4) for k in range(4)], None, B, tmp)[:antes_n]
     toc = toc * (.5 / np.abs(toc).max())
 
-    # cada pista sube o baja octavas enteras para que la marca quede en la zona que mejor se oye
-    sube = {v: 12 * round((77 - np.median([n for _, w, n in elegidas if w == v])) / 12) for v in alturas}
-    def con_marca(notas):
-        ms = [(b + 4, int(n + sube[v]), min(1.0, sig - b) * .95)
-              for (b, v, n), sig in zip(notas, [x[0] for x in notas[1:]] + [1e9])]
-        capa = np.zeros((largo, 2), np.float32)
-        x = tocar(ms, PIANO, B, tmp)[:largo]
-        capa[:len(x)] = x
-        trozos = np.concatenate([capa[int(b * B * SR):int(b * B * SR) + SR // 8] for b, _, _ in ms])
-        musica = total * .5                               # la canción baja 6 dB y el piano queda por delante
-        y = musica + capa * (2.2 * fuerza(musica[antes_n:]) / fuerza(trozos))
-        return y * min(1, .95 / np.abs(y).max())
-    def guardar(x, final):
-        x = x.copy(); x[:len(toc)] += toc
-        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(SR), '-ac', '2', '-i', '-',
-                        '-c:a', 'libvorbis', '-q:a', '5', os.path.join(SALIDA, nombre + final + '.ogg')],
-                       input=x.tobytes(), check=True)
-    guardar(total, '')                                                        # pies
-    guardar(con_marca(elegidas), '_dedos')                                     # dedos, Normal y Difícil
-    guardar(con_marca([e for e in elegidas if abs(e[0] - round(e[0])) < .01]), '_facil')  # dedos, Fácil: solo el pulso
+    total[:len(toc)] += toc
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(SR), '-ac', '2', '-i', '-',
+                    '-c:a', 'libvorbis', '-q:a', '6', os.path.join(SALIDA, nombre + '.ogg')],
+                   input=total.tobytes(), check=True)
     json.dump({'bpm': round(60 / B, 3), 'duracion': round((compases * 4 + 4) * B, 3), 'secciones': secciones,
                'pies': pies, 'dedos': dedos}, open(os.path.join(SALIDA, nombre + '.json'), 'w'), ensure_ascii=False)
     vacios = [c for c in range(compases) if not any(c * 4 <= b < c * 4 + 4 and b == int(b) for b, _, _ in elegidas)]
