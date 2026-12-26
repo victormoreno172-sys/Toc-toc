@@ -11,13 +11,19 @@ AUDIO = sys.argv[1]
 SALIDA = sys.argv[2] if len(sys.argv) > 2 else os.path.join(AQUI, '..', 'musica')
 SF2 = '/usr/share/sounds/sf2/FluidR3_GM.sf2'
 SR = 44100
-PIANO = 1    # General MIDI 1: piano brillante
+# Instrumento (General MIDI) que marca las notas de cada pista: el que suena en ese momento de la canción. Todos
+# arrancan en menos de 15 ms; por eso las cuerdas van en pizzicato y no con arco, que tarda más de 90 ms en oírse.
+MARCA = {
+    'marimba': 12, 'acoustic': 25, 'mellowpiano': 0, 'overdriveguitar': 27, 'synthlead': 80, 'synthlead2': 62,
+    'sawtooth': 84, 'trumpet': 56, 'strings1': 45, 'strings2': 45, 'strings3': 45,
+    'onettbass': 24,   # no hay melodía en ese trozo: guitarra española con las notas del bajo, más agudas
+}
 
 # secciones: (nombre, compás en el que empieza). voces: qué pista se toca, por orden de preferencia: primero la
 # melodía y luego los acordes. Nunca la batería. El bajo solo si en ese compás no hay nada más, y entonces lo que
 # se oye al tocar es la nota marcada, no el bajo.
 # extra: cuántas notas a contratiempo caben como mucho en cada compás. Cada nota
-# que se toca suena además con un piano por delante de la música (PIANO), porque dedos es un juego de piano.
+# que se toca suena además marcada por delante de la música, con el instrumento de esa pista (MARCA).
 CANCIONES = [
     ('puerta1', 'pop_city', 1, [('intro', 0), ('calle', 4), ('estribillo', 20), ('final', 28)],
      ['marimba', 'synthlead2', 'synthlead', 'mellowpiano', 'acoustic', 'onettbass']),
@@ -34,7 +40,7 @@ def leer(ruta):
                        check=True, capture_output=True).stdout
     return np.frombuffer(b, np.float32).reshape(-1, 2)
 
-def tocar(notas, programa, B, tmp):
+def tocar(notas, programa, B, tmp, estira=1):
     """Toca notas (pulso, altura, duración en pulsos) con FluidR3. programa None = percusión."""
     mf = mido.MidiFile(ticks_per_beat=480)
     p = mido.MidiTrack(); mf.tracks.append(p)
@@ -42,7 +48,7 @@ def tocar(notas, programa, B, tmp):
     p.append(mido.MetaMessage('set_tempo', tempo=int(round(B * 1e6))))
     if programa is not None:
         p.append(mido.Message('program_change', channel=0, program=programa))
-    ev = [(round(b * 480), 1, n) for b, n, _ in notas] + [(round((b + d) * 480), 0, n) for b, n, d in notas]
+    ev = [(round(b * 480), 1, n) for b, n, _ in notas] + [(round((b + d * estira) * 480), 0, n) for b, n, d in notas]
     antes = 0
     for t, on, n in sorted(ev):
         p.append(mido.Message('note_on' if on else 'note_off', channel=ch, note=n, velocity=115 if on else 0, time=t - antes))
@@ -136,16 +142,24 @@ def hacer(nombre, archivo, extra, partes, voces, tmp):
     toc = toc * (.5 / np.abs(toc).max())
 
     # cada pista sube o baja octavas enteras para que la marca quede en la zona que mejor se oye
-    sube = {v: 12 * round((77 - np.median([n for _, w, n in elegidas if w == v])) / 12) for v in alturas}
+    sube = {v: 12 * round((77 + (5 if 'strings' in v else 0) - np.median([n for _, w, n in elegidas if w == v])) / 12) for v in alturas}
     def con_marca(notas):
-        ms = [(b + 4, int(n + sube[v]), min(1.0, sig - b) * .95)
-              for (b, v, n), sig in zip(notas, [x[0] for x in notas[1:]] + [1e9])]
+        finales = [x[0] for x in notas[1:]] + [1e9]
         capa = np.zeros((largo, 2), np.float32)
-        x = tocar(ms, PIANO, B, tmp)[:largo]
-        capa[:len(x)] = x
-        trozos = np.concatenate([capa[int(b * B * SR):int(b * B * SR) + SR // 8] for b, _, _ in ms])
-        musica = total * .5                               # la canción baja 6 dB y el piano queda por delante
-        y = musica + capa * (2.2 * fuerza(musica[antes_n:]) / fuerza(trozos))
+        for w in {v for _, v, _ in notas}:
+            ms = [(b + 4, int(n + sube[v]), min(1.0, sig - b) * .95) for (b, v, n), sig in zip(notas, finales) if v == w]
+            # cada altura se toca suelta y se iguala de volumen, para que ninguna nota se quede floja
+            clases = sorted({(n, round(d, 3)) for _, n, d in ms})
+            x = tocar([(i * 4, n, d) for i, (n, d) in enumerate(clases)], MARCA[w], .5, tmp, B / .5)
+            for b, n, d in ms:
+                i = clases.index((n, round(d, 3))) * 2 * SR
+                y = x[i:i + int((d * B + .35) * SR)]
+                y = y / fuerza(y[:SR // 8]) * np.minimum(1, np.arange(len(y), 0, -1) / (.1 * SR))[:, None]
+                k = int(round(b * B * SR))
+                y = y[:largo - k]
+                capa[k:k + len(y)] += y
+        musica = total * .5                               # la canción baja 6 dB y la nota marcada queda por delante
+        y = musica + capa * (2.2 * fuerza(musica[antes_n:]))
         return y * min(1, .95 / np.abs(y).max())
     def guardar(x, final):
         x = x.copy(); x[:len(toc)] += toc
