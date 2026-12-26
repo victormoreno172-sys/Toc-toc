@@ -34,7 +34,7 @@ func _ready() -> void:
 	juego = load("res://scripts/juego.gd").new()
 	add_child(juego)
 	juego.terminado.connect(_final)
-	juego.desfase = float(prog.get_value("p", "desfase", 0.0))
+	juego.desfase = float(prog.get_value("p", "desfase_toque", 0.0))
 	capa = CanvasLayer.new()
 	capa.layer = 5
 	add_child(capa)
@@ -685,6 +685,8 @@ func _otra_vez() -> void:
 	_jugar(puerta)
 
 func _final(ganado: bool, info: Dictionary) -> void:
+	if info.has("desfase"):
+		prog.set_value("p", "desfase_toque", float(info.desfase))   # el ajuste automático del toque se guarda
 	var nivel := _nivel()
 	var sube := false
 	var est := 0
@@ -799,9 +801,7 @@ func _ajustes() -> void:
 	var t := _lbl("AJUSTES", 44); t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(t)
 	v.add_child(_texto("PIES: deja el móvil delante y pisa al ritmo, sin tocar la pantalla. DEDOS: 4 tiras (también teclas D F J K).", 20, TINTA))
-	var aj_r := _boton("AJUSTAR RITMO", CIAN, TINTA, 26, 84)
-	aj_r.pressed.connect(func(): a.queue_free(); _calibrar())
-	v.add_child(aj_r)
+	v.add_child(_texto("El ritmo se ajusta solo mientras juegas: a los pocos toques, la baldosa encima de la casilla es ¡PERFECTO!", 18, Color("8a6ab8")))
 	var r := _boton("BORRAR PROGRESO", PAPEL, ROJO, 24, 80)
 	r.pressed.connect(_borrar)
 	v.add_child(r)

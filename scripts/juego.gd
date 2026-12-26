@@ -881,7 +881,22 @@ func _sonar(k: int) -> void:
 	v.stream = sonidos[k]
 	v.play()
 
-func _acierto(n: Dictionary, d: float) -> void:
+# Ajuste automático del toque: cada móvil tarda distinto en registrar el dedo. Se mira la desviación
+# típica (mediana) de los últimos toques y se corrige poco a poco hasta que lo que ves = ¡PERFECTO!
+var errores: Array = []
+
+func _ajustar_toque(d: float) -> void:
+	errores.append(d)
+	if errores.size() > 16:
+		errores.pop_front()
+	if errores.size() >= 5:
+		var o := errores.duplicate(); o.sort()
+		var med: float = o[o.size() / 2]
+		desfase = clamp(desfase - med * 0.3, -0.3, 0.3)
+
+func _acierto(n: Dictionary, d: float, toque := false) -> void:
+	if toque:
+		_ajustar_toque(d)
 	n.hit = 1
 	_sonar(int(n.get("s", -1)))
 	var gi := 4
@@ -928,7 +943,7 @@ func _terminar(ganado: bool) -> void:
 	if mundo:
 		mundo.visible = false
 	hud.visible = false
-	terminado.emit(ganado, {"pasos": pasos, "total": notas.size(), "combo": mejor, "notas": cuenta_notas, "puntos": puntos, "modo": modo, "puerta": puerta})
+	terminado.emit(ganado, {"desfase": desfase, "pasos": pasos, "total": notas.size(), "combo": mejor, "notas": cuenta_notas, "puntos": puntos, "modo": modo, "puerta": puerta})
 
 func parar() -> void:
 	jugando = false
@@ -982,4 +997,4 @@ func _tocar(l: int) -> void:
 		if d <= NOTAS[4][1] * ventana and (mejor_n == null or d < abs(mejor_n.t - t)):
 			mejor_n = n
 	if mejor_n != null:
-		_acierto(mejor_n, mejor_n.t - t)
+		_acierto(mejor_n, mejor_n.t - t, not captura)
