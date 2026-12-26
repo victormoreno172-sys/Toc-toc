@@ -37,11 +37,11 @@ var escena := "ciudad"
 var escenas := ["ciudad", "espacio"]
 # cada escena: cielo, suelo, color de la niebla, luz ambiente y su nombre
 const ESCENAS := {
-	"ciudad": {"cielo": "cielo_ciudad", "suelo": "acera", "rep": 2.0, "niebla": "4a1f7a", "luz": "d8c8ff", "nombre": "CALLE NEÓN"},
+	"ciudad": {"cielo": "cielo_ciudad", "fondo": "fondo_ciudad", "suelo": "acera", "rep": 2.0, "niebla": "4a1f7a", "luz": "d8c8ff", "nombre": "CALLE NEÓN"},
 	"espacio": {"cielo": "cielo_espacio", "suelo": "suelo_luna", "rep": 4.0, "niebla": "3a3a6a", "luz": "e0e0ff", "nombre": "¡A LA LUNA!"},
-	"nieve": {"cielo": "cielo_nieve", "suelo": "suelo_nieve", "rep": 3.0, "niebla": "6a80c0", "luz": "ffffff", "nombre": "PUEBLO NEVADO"},
+	"nieve": {"cielo": "cielo_nieve", "fondo": "fondo_nieve", "suelo": "suelo_nieve", "rep": 3.0, "niebla": "6a80c0", "luz": "ffffff", "nombre": "PUEBLO NEVADO"},
 	"aurora": {"cielo": "cielo_aurora", "suelo": "suelo_nieve", "rep": 3.0, "niebla": "1c3a5a", "luz": "c8f0ff", "nombre": "¡AURORA BOREAL!"},
-	"playa": {"cielo": "cielo_playa", "suelo": "suelo_arena", "rep": 3.0, "niebla": "ffb0a0", "luz": "fff0e0", "nombre": "PLAYA AL ATARDECER"},
+	"playa": {"cielo": "cielo_playa", "fondo": "fondo_playa", "suelo": "suelo_arena", "rep": 3.0, "niebla": "ffb0a0", "luz": "fff0e0", "nombre": "PLAYA AL ATARDECER"},
 	"mar": {"cielo": "cielo_mar", "suelo": "suelo_arena", "rep": 3.0, "niebla": "2a6ab0", "luz": "b0e0ff", "nombre": "¡AL FONDO DEL MAR!"},
 }
 const PAREJAS := [["ciudad", "espacio"], ["nieve", "aurora"], ["playa", "mar"], ["ciudad", "espacio"]]
@@ -150,6 +150,7 @@ func _entorno() -> void:
 	env.fog_light_color = Color("4a1f7a")
 	env.fog_depth_begin = 40.0
 	env.fog_depth_end = 95.0
+	env.fog_sky_affect = 0.0
 	env.glow_enabled = true
 	env.glow_intensity = 0.5
 	env.glow_bloom = 0.05
@@ -178,6 +179,14 @@ func _colocar_cielo() -> void:
 	var ancho := alto * vp.x / vp.y
 	var t: Texture2D = (cielo.material_override as StandardMaterial3D).albedo_texture
 	var r := float(t.get_height()) / t.get_width()
+	if cielo.get_meta("horizonte", false):
+		# la imagen se apoya en el horizonte y el color de arriba rellena el resto
+		var lejos := cam.global_transform.affine_inverse() * Vector3(cam.global_position.x, cam.global_position.y, cam.global_position.z - 2000.0)
+		var yh := lejos.y / -lejos.z * d
+		var w2 := ancho * 1.08
+		(cielo.mesh as QuadMesh).size = Vector2(w2, w2 * r)
+		cielo.position = Vector3(0, yh + w2 * r * 0.5 - w2 * r * 0.04, -d)
+		return
 	var w: float = max(ancho, alto / r)
 	(cielo.mesh as QuadMesh).size = Vector2(w, w * r)
 	cielo.position = Vector3(0, alto * 0.5 - w * r * 0.5 + alto * 0.02, -d)
@@ -400,7 +409,10 @@ func _poner_escena(que: String, destello := true) -> void:
 	for k in grupo:
 		grupo[k].visible = k == que
 	var c: Dictionary = ESCENAS[que]
-	(cielo.material_override as StandardMaterial3D).albedo_texture = T(c.cielo)
+	var t_cielo: Texture2D = T(c.get("fondo", c.cielo))
+	(cielo.material_override as StandardMaterial3D).albedo_texture = t_cielo
+	cielo.set_meta("horizonte", c.has("fondo"))
+	env.background_color = t_cielo.get_image().get_pixel(t_cielo.get_width() / 2, 1)
 	mat_suelo.albedo_texture = T(c.suelo)
 	mat_suelo.uv1_scale = Vector3(60.0 / c.rep, LARGO * 1.5 / c.rep, 1)
 	mat_suelo.albedo_color = Color(0.6, 0.8, 1.0) if que == "mar" else Color.WHITE
