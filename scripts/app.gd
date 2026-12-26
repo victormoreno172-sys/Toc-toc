@@ -690,15 +690,21 @@ func _final(ganado: bool, info: Dictionary) -> void:
 	var nivel := _nivel()
 	var sube := false
 	var est := 0
+	var diamante := false
 	var monedas := int(info.puntos / 100)
 	if ganado:
 		var n: Array = info.notas
 		var buenas: int = n[0] + n[1]
-		est = 3 if buenas >= int(info.total * 0.9) else (2 if buenas >= int(info.total * 0.6) else 1)
+		if info.modo == "pies":
+			est = dif + 1   # en pies no se falla: las estrellas van por dificultad (Fácil 1, Normal 2, Difícil 3)
+		else:
+			est = 3 if buenas >= int(info.total * 0.9) else (2 if buenas >= int(info.total * 0.6) else 1)
+		# en pies, un solo diamante por puerta: la primera vez que llega a 3 estrellas
+		diamante = est == 3 and (info.modo != "pies" or _estrellas(puerta) < 3)
 		monedas += 20
 		if est > _estrellas(puerta):
 			prog.set_value("e", "%s_%d" % [modo, puerta], est)
-		if est == 3:
+		if diamante:
 			_sumar("diamantes", 1)
 		if puerta == nivel:
 			prog.set_value("p", "nivel_" + modo, nivel + 1)
@@ -749,7 +755,7 @@ func _final(ganado: bool, info: Dictionary) -> void:
 		v.add_child(cofre)
 	var premios := _hbox(10); premios.alignment = BoxContainer.ALIGNMENT_CENTER
 	premios.add_child(_ic("ic_moneda", 48)); premios.add_child(_lbl("+%d" % monedas, 30))
-	if est == 3:
+	if diamante:
 		premios.add_child(_ic("ic_diamante", 48)); premios.add_child(_lbl("+1", 30))
 	v.add_child(premios)
 	if sube:
