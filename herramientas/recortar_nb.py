@@ -9,14 +9,25 @@ def fondo_blanco(im):
     return ((mn > 236) & (mx - mn < 20)).astype(np.uint8)
 
 def quitar_fondo(im):
-    bg = fondo_blanco(im)
-    n, lab = cv2.connectedComponents(bg, connectivity=4)
-    borde = set(np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]])))
-    fuera = np.isin(lab, [k for k in borde if k != 0] + ([0] if False else []))
-    fuera &= bg.astype(bool)
-    a = np.where(fuera, 0, 255).astype(np.uint8)
-    a = cv2.erode(a, np.ones((3, 3), np.uint8))
-    return a
+    """Quita el fondo blanco, las sombras grises dibujadas y los halos claros que tocan el fondo, y limpia
+    el borde (como un croma con blanco): devuelve el color sin mezcla de blanco y la transparencia."""
+    imf = im.astype(np.float32)
+    mn = imf.min(axis=2); mx = imf.max(axis=2)
+    claro = ((mn > 175) & (mx - mn < 34)).astype(np.uint8)      # blanco, gris claro de sombras, halos
+    n, lab = cv2.connectedComponents(claro, connectivity=4)
+    borde = np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))
+    fuera = np.isin(lab, [k for k in borde if k != 0]) & claro.astype(bool)
+    a = np.where(fuera, 0.0, 1.0).astype(np.float32)
+    # borde suave: cerca del fondo, la transparencia sale de lo blanco que es cada píxel
+    cerca = cv2.dilate(fuera.astype(np.uint8), np.ones((5, 5), np.uint8)).astype(bool) & ~fuera
+    blanco = np.clip((mn - 120) / (255 - 120), 0, 1) * np.clip(1 - (mx - mn) / 60, 0, 1)
+    a[cerca] = np.clip(1 - blanco[cerca], 0, 1)
+    a[a < 0.12] = 0
+    # quitar el blanco mezclado del color del borde
+    aa = np.maximum(a, 1e-3)[:, :, None]
+    limpio = np.clip((imf - (1 - aa) * 255) / aa, 0, 255)
+    rgb = np.where(cerca[:, :, None], limpio, imf).astype(np.uint8)
+    return rgb, (a * 255).astype(np.uint8)
 
 def bandas(proj, n, thr):
     on = proj > thr
@@ -48,7 +59,7 @@ def guardar(rgba, nombre, lado, carpeta=OUT):
 
 def hoja(f, filas, nombres, lado, thr=6):
     im = cv2.imread(U + f + "-image.jpg")
-    a = quitar_fondo(im)
+    im, a = quitar_fondo(im)
     fg = (a > 0).astype(np.uint8)
     rb = bandas(fg.sum(1), len(filas), thr)
     k = 0
