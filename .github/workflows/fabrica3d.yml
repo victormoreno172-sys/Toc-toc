@@ -1,0 +1,37 @@
+name: Fábrica 3D (TripoSR en CPU)
+on:
+  workflow_dispatch:
+  push:
+    paths: ["fabrica/entrada/**"]
+permissions:
+  contents: write
+concurrency: fabrica3d
+jobs:
+  figuras:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - name: Instalar TripoSR (MIT) y PyTorch para CPU
+        run: |
+          git clone --depth 1 https://github.com/VAST-AI-Research/TripoSR.git
+          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          pip install omegaconf==2.3.0 einops==0.7.0 transformers==4.35.0 trimesh==4.0.5 huggingface-hub Pillow imageio xatlas
+          pip install git+https://github.com/tatsy/torchmcubes.git
+      - name: Caché del modelo
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: triposr-pesos
+      - name: Generar figuras
+        env: { TRIPOSR: TripoSR }
+        run: python herramientas/triposr_lote.py fabrica/entrada fabrica/salida
+      - name: Guardar las figuras en el repositorio
+        run: |
+          git config user.name "Fábrica 3D"
+          git config user.email "fabrica3d@users.noreply.github.com"
+          git add fabrica/salida
+          git commit -m "Fábrica 3D: figuras nuevas" || echo "nada nuevo"
+          git pull --rebase && git push
