@@ -752,6 +752,8 @@ func _jugar(k: int) -> void:
 	pantallas.carga.visible = false
 	if pantallas.has("final"):
 		pantallas.final.visible = false
+	var c: Array = CANCIONES[(k - 1) % CANCIONES.size()]
+	juego.titulo = (c[0] + " · " + c[1].split(" · ")[0]).to_upper()
 	juego.empezar(modo, k, dif)
 
 func _final(ganado: bool, info: Dictionary) -> void:
@@ -798,7 +800,10 @@ func _final(ganado: bool, info: Dictionary) -> void:
 	v.set_anchors_preset(Control.PRESET_FULL_RECT); v.offset_left = 50; v.offset_right = -50
 	v.add_theme_constant_override("separation", 22)
 	f.add_child(v)
-	var t := _lbl("¡PUERTA ABIERTA!" if ganado else "¡Has fallado!", 84, AMARILLO if ganado else Color("ff4f5e"), true, 16)
+	var titulo_fin := "¡PUERTA ABIERTA!" if ganado else "¡Has fallado!"
+	if ganado and info.modo == "pies":
+		titulo_fin = "¡LO LOGRASTE!\n%d PASOS\n¿CUÁNTOS HAS HECHO TÚ?" % info.pasos
+	var t := _lbl(titulo_fin, 72 if ganado and info.modo == "pies" else 84, AMARILLO if ganado else Color("ff4f5e"), true, 16)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; t.autowrap_mode = TextServer.AUTOWRAP_WORD
 	v.add_child(t)
 	var estrellas := 0

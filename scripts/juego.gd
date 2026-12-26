@@ -51,7 +51,15 @@ var f_texto: FontFile
 var captura := {}
 var puerta := 1
 var ventana := 1.0
-var jefe: Sprite3D  # para las pruebas: modo y segundo en que hacer la foto
+var jefe: Sprite3D
+var titulo := ""
+var marcos: Array = []
+var flashes: Array = []
+var lbl_lema: Label
+var lbl_pie: Array = []
+var velo: ColorRect
+var en_cielo := false
+var suelo_nodo: MeshInstance3D  # para las pruebas: modo y segundo en que hacer la foto
 
 func _ready() -> void:
 	f_titulo = load("res://fuentes/LilitaOne.ttf")
@@ -107,7 +115,7 @@ func _montar_mundo() -> void:
 		mundo.queue_free()
 	mundo = Node3D.new()
 	add_child(mundo)
-	aros.clear(); rayos.clear(); chispas.clear(); pies.clear(); decorado.clear()
+	aros.clear(); marcos.clear(); flashes.clear(); rayos.clear(); chispas.clear(); pies.clear(); decorado.clear()
 	var w := L * LW
 	var cols: Array = COL2 if L == 2 else COL4
 	# suelo de adoquines a los lados (se mueve con la canción)
@@ -119,6 +127,7 @@ func _montar_mundo() -> void:
 	suelo.mesh = ps; suelo.material_override = mat_suelo
 	suelo.position = Vector3(0, -0.02, -50)
 	mundo.add_child(suelo)
+	suelo_nodo = suelo
 	# el camino
 	mat_camino = ShaderMaterial.new()
 	mat_camino.shader = _shader_camino()
@@ -141,17 +150,28 @@ func _montar_mundo() -> void:
 	# aros, rayos de luz y chispas de cada tira
 	for l in L:
 		var x := -w / 2 + (l + 0.5) * LW
-		var disco := MeshInstance3D.new()
-		var cm := CylinderMesh.new(); cm.top_radius = LW * 0.4; cm.bottom_radius = LW * 0.4; cm.height = 0.02
-		disco.mesh = cm
-		var md := StandardMaterial3D.new(); md.albedo_color = Color(0.04, 0.02, 0.12, 0.6); md.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		disco.material_override = md; disco.position = Vector3(x, 0.02, 0)
-		mundo.add_child(disco)
+		var lado := LW * 0.86
+		var fondo := MeshInstance3D.new()
+		var fm := PlaneMesh.new(); fm.size = Vector2(lado, lado)
+		fondo.mesh = fm
+		var md := StandardMaterial3D.new(); md.albedo_color = Color(0.03, 0.01, 0.1, 0.55); md.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; md.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		fondo.material_override = md; fondo.position = Vector3(x, 0.02, 0)
+		mundo.add_child(fondo)
+		var mm := StandardMaterial3D.new(); mm.albedo_color = cols[l]; mm.emission_enabled = true; mm.emission = cols[l]; mm.emission_energy_multiplier = 2.2
+		var marco := Node3D.new(); marco.position = Vector3(x, 0.05, 0)
+		for e in [[Vector3(lado, 0.08, 0.1), Vector3(0, 0, -lado / 2)], [Vector3(lado, 0.08, 0.1), Vector3(0, 0, lado / 2)], [Vector3(0.1, 0.08, lado), Vector3(-lado / 2, 0, 0)], [Vector3(0.1, 0.08, lado), Vector3(lado / 2, 0, 0)]]:
+			var b := MeshInstance3D.new(); var bm2 := BoxMesh.new(); bm2.size = e[0]; b.mesh = bm2; b.material_override = mm; b.position = e[1]
+			marco.add_child(b)
+		mundo.add_child(marco); marcos.append(marco)
+		var fl := MeshInstance3D.new(); var flm := PlaneMesh.new(); flm.size = Vector2(lado * 0.96, lado * 0.96); fl.mesh = flm
+		var mf := StandardMaterial3D.new(); mf.albedo_color = Color(1, 1, 1, 0); mf.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; mf.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		fl.material_override = mf; fl.position = Vector3(x, 0.06, 0)
+		mundo.add_child(fl); flashes.append(fl)
 		var aro := MeshInstance3D.new()
-		var tm := TorusMesh.new(); tm.inner_radius = LW * 0.36; tm.outer_radius = LW * 0.44
+		var tm := TorusMesh.new(); tm.inner_radius = LW * 0.5; tm.outer_radius = LW * 0.56
 		aro.mesh = tm
-		var ma := StandardMaterial3D.new(); ma.albedo_color = cols[l]; ma.emission_enabled = true; ma.emission = cols[l]; ma.emission_energy_multiplier = 1.6
-		aro.material_override = ma; aro.position = Vector3(x, 0.05, 0); aro.scale = Vector3(1, 0.35, 1)
+		var ma := StandardMaterial3D.new(); ma.albedo_color = Color(cols[l], 0.0); ma.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; ma.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		aro.material_override = ma; aro.position = Vector3(x, 0.07, 0); aro.scale = Vector3(1, 0.2, 0.55)
 		mundo.add_child(aro); aros.append(aro)
 		var rayo := MeshInstance3D.new()
 		var rq := PlaneMesh.new(); rq.size = Vector2(LW * 0.9, 28)
@@ -160,9 +180,9 @@ func _montar_mundo() -> void:
 		rayo.material_override = mr; rayo.position = Vector3(x, 0.04, -14)
 		mundo.add_child(rayo); rayos.append(rayo)
 		var ch := CPUParticles3D.new()
-		ch.emitting = false; ch.one_shot = true; ch.amount = 14; ch.lifetime = 0.7; ch.explosiveness = 1.0
+		ch.emitting = false; ch.one_shot = true; ch.amount = 5; ch.lifetime = 0.7; ch.explosiveness = 1.0
 		ch.direction = Vector3(0, 1, 0); ch.spread = 70; ch.initial_velocity_min = 3.0; ch.initial_velocity_max = 7.0
-		ch.gravity = Vector3(0, -12, 0); ch.scale_amount_min = 0.12; ch.scale_amount_max = 0.28
+		ch.gravity = Vector3(0, -12, 0); ch.scale_amount_min = 0.05; ch.scale_amount_max = 0.11
 		var pq := QuadMesh.new(); pq.size = Vector2(1, 1)
 		var mp := StandardMaterial3D.new()
 		mp.albedo_texture = load("res://arte/fx_brillo.png"); mp.albedo_color = cols[l].lightened(0.3)
@@ -178,8 +198,8 @@ func _montar_mundo() -> void:
 	# Pinrel y Talón, abajo en primer plano (solo en pies)
 	if L == 2:
 		for l in 2:
-			var s := _cartel("res://arte/" + ["tr_p", "tr_t"][l] + ".png", 1.35)
-			s.position = Vector3(-w / 2 + (l + 0.5) * LW, 0.0, 2.7)
+			var s := _cartel("res://arte/" + ["tr_p", "tr_t"][l] + ".png", 1.25)
+			s.position = Vector3(-w / 2 + (l + 0.5) * LW, -0.35, 3.2)
 			mundo.add_child(s); pies.append(s)
 	# escenario: farolas, bancos, casitas... a los dos lados, en filas que vienen hacia ti
 	for i in 26:
@@ -196,9 +216,17 @@ func _montar_mundo() -> void:
 		s.position = Vector3(randf_range(-9, 9), randf_range(6, 10), -30 - randf() * 20)
 		s.set_meta("cielo", true)
 		mundo.add_child(s); decorado.append(s)
-	# los regalos
+	var amb := CPUParticles3D.new()
+	amb.amount = 40; amb.lifetime = 4.0; amb.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX; amb.emission_box_extents = Vector3(9, 3, 20)
+	amb.direction = Vector3(0, 0, 1); amb.spread = 10; amb.initial_velocity_min = 6; amb.initial_velocity_max = 10; amb.gravity = Vector3(0, -0.3, 0)
+	amb.scale_amount_min = 0.06; amb.scale_amount_max = 0.14
+	var aq := QuadMesh.new(); var am := StandardMaterial3D.new(); am.albedo_texture = load("res://arte/fx_brillo.png"); am.albedo_color = Color("ffe9a8")
+	am.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; am.blend_mode = BaseMaterial3D.BLEND_MODE_ADD; am.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; am.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	aq.material = am; amb.mesh = aq; amb.position = Vector3(0, 3, -16)
+	mundo.add_child(amb)
+	# las baldosas que vienen hacia ti
 	for n in notas:
-		var g := _regalo(cols[n.l])
+		var g := _baldosa(cols[n.l], n)
 		g.visible = false
 		mundo.add_child(g)
 		n["nodo"] = g
@@ -214,6 +242,31 @@ func _cartel(ruta: String, alto: float) -> Sprite3D:
 	s.alpha_cut = SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
 	s.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	return s
+
+func _baldosa(c: Color, n: Dictionary) -> Node3D:
+	var g := Node3D.new()
+	var base := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(LW * 0.78, 0.16, LW * 0.78); base.mesh = bm
+	var mc := StandardMaterial3D.new(); mc.albedo_color = c; mc.roughness = 0.3; mc.emission_enabled = true; mc.emission = c; mc.emission_energy_multiplier = 0.7
+	base.material_override = mc; g.add_child(base)
+	var cara := MeshInstance3D.new(); var cm := BoxMesh.new(); cm.size = Vector3(LW * 0.6, 0.02, LW * 0.6); cara.mesh = cm
+	var mb := StandardMaterial3D.new(); mb.albedo_color = c.lightened(0.45); mb.emission_enabled = true; mb.emission = c.lightened(0.3); mb.emission_energy_multiplier = 0.5
+	cara.material_override = mb; cara.position.y = 0.09; g.add_child(cara)
+	var huella := Sprite3D.new(); huella.texture = load("res://arte/i_pie.png"); huella.pixel_size = (LW * 0.36) / huella.texture.get_width()
+	huella.rotation_degrees = Vector3(-90, 0, 0); huella.position.y = 0.11; huella.shaded = false; huella.modulate = c.darkened(0.35)
+	huella.alpha_cut = SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
+	g.add_child(huella)
+	if n.get("h", 0.0) > 0.0:
+		var largo: float = float(n.h) * SP
+		var barra := MeshInstance3D.new(); var lm := BoxMesh.new(); lm.size = Vector3(LW * 0.5, 0.1, largo); barra.mesh = lm
+		var ml := StandardMaterial3D.new(); ml.albedo_color = Color(c, 0.85); ml.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; ml.emission_enabled = true; ml.emission = c; ml.emission_energy_multiplier = 1.2
+		barra.material_override = ml; barra.position = Vector3(0, 0.05, -largo / 2); g.add_child(barra)
+		var et := Label3D.new(); et.text = "MANTÉN"; et.font = f_titulo; et.font_size = 64; et.pixel_size = 0.006; et.outline_size = 14
+		et.billboard = BaseMaterial3D.BILLBOARD_ENABLED; et.position = Vector3(0, 0.55, 0); g.add_child(et)
+	if n.get("par", 0) == 1 and n.l == 0:
+		var une := MeshInstance3D.new(); var um := BoxMesh.new(); um.size = Vector3(LW, 0.06, 0.22); une.mesh = um
+		var mu := StandardMaterial3D.new(); mu.albedo_color = Color("ffd23f"); mu.emission_enabled = true; mu.emission = Color("ffd23f"); mu.emission_energy_multiplier = 1.5
+		une.material_override = mu; une.position = Vector3(LW / 2, 0.04, 0); g.add_child(une)
+	return g
 
 func _regalo(c: Color) -> Node3D:
 	var g := Node3D.new()
@@ -291,20 +344,32 @@ func _hud() -> void:
 	add_child(hud)
 	var raiz := Control.new(); raiz.set_anchors_preset(Control.PRESET_FULL_RECT); raiz.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(raiz)
-	lbl_titulo = _lbl(34)
-	lbl_titulo.set_anchors_preset(Control.PRESET_TOP_WIDE); lbl_titulo.offset_top = 70; lbl_titulo.offset_bottom = 120
+	lbl_titulo = _lbl(30)
+	lbl_titulo.set_anchors_preset(Control.PRESET_TOP_WIDE); lbl_titulo.offset_top = 60; lbl_titulo.offset_bottom = 110
 	lbl_titulo.text = "TOC TOC · PASOLANDIA"
 	raiz.add_child(lbl_titulo)
 	barra = ProgressBar.new()
-	barra.set_anchors_preset(Control.PRESET_TOP_WIDE); barra.offset_top = 126; barra.offset_bottom = 140; barra.offset_left = 120; barra.offset_right = -120
+	barra.set_anchors_preset(Control.PRESET_TOP_WIDE); barra.offset_top = 116; barra.offset_bottom = 128; barra.offset_left = 60; barra.offset_right = -60
 	barra.show_percentage = false; barra.max_value = 1.0
 	var fondo := StyleBoxFlat.new(); fondo.bg_color = Color(1, 1, 1, 0.2); fondo.set_corner_radius_all(8)
 	var lleno := StyleBoxFlat.new(); lleno.bg_color = Color("ff5fa8"); lleno.set_corner_radius_all(8)
 	barra.add_theme_stylebox_override("background", fondo); barra.add_theme_stylebox_override("fill", lleno)
 	barra.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	raiz.add_child(barra)
-	lbl_cartel = _lbl(78, Color("ffd23f"), 16)
-	lbl_cartel.set_anchors_preset(Control.PRESET_TOP_WIDE); lbl_cartel.offset_top = 230; lbl_cartel.offset_bottom = 420
+	lbl_lema = _lbl(76, Color("ffd23f"), 16)
+	lbl_lema.set_anchors_preset(Control.PRESET_TOP_WIDE); lbl_lema.offset_top = 148; lbl_lema.offset_bottom = 240
+	raiz.add_child(lbl_lema)
+	for i in 2:
+		var lp := _lbl(26, Color.WHITE, 8)
+		lp.text = ["PIE IZQUIERDO", "PIE DERECHO"][i]
+		lp.set_anchors_preset(Control.PRESET_BOTTOM_LEFT if i == 0 else Control.PRESET_BOTTOM_RIGHT)
+		lp.offset_left = 20 if i == 0 else -330; lp.offset_right = 330 if i == 0 else -20; lp.offset_top = -70; lp.offset_bottom = -30
+		raiz.add_child(lp); lbl_pie.append(lp)
+	velo = ColorRect.new(); velo.color = Color(1, 1, 1, 0); velo.set_anchors_preset(Control.PRESET_FULL_RECT); velo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	raiz.add_child(velo)
+	lbl_cartel = _lbl(52, Color.WHITE, 12)
+	lbl_cartel.autowrap_mode = TextServer.AUTOWRAP_WORD
+	lbl_cartel.set_anchors_preset(Control.PRESET_TOP_WIDE); lbl_cartel.offset_top = 470; lbl_cartel.offset_bottom = 620
 	lbl_cartel.autowrap_mode = TextServer.AUTOWRAP_WORD; lbl_cartel.offset_left = 30; lbl_cartel.offset_right = -30
 	lbl_cartel.pivot_offset = Vector2(330, 95)
 	raiz.add_child(lbl_cartel)
@@ -313,11 +378,11 @@ func _hud() -> void:
 	lbl_nota.pivot_offset = Vector2(340, 45)
 	raiz.add_child(lbl_nota)
 	lbl_pasos = _lbl(96, Color.WHITE, 16)
-	lbl_pasos.set_anchors_preset(Control.PRESET_CENTER_BOTTOM); lbl_pasos.offset_left = -150; lbl_pasos.offset_right = 150; lbl_pasos.offset_top = -330; lbl_pasos.offset_bottom = -220
+	lbl_pasos.set_anchors_preset(Control.PRESET_CENTER_BOTTOM); lbl_pasos.offset_left = -150; lbl_pasos.offset_right = 150; lbl_pasos.offset_top = -250; lbl_pasos.offset_bottom = -140
 	lbl_pasos.pivot_offset = Vector2(150, 55)
 	raiz.add_child(lbl_pasos)
 	lbl_pasos_txt = _lbl(30, Color.WHITE, 8)
-	lbl_pasos_txt.set_anchors_preset(Control.PRESET_CENTER_BOTTOM); lbl_pasos_txt.offset_left = -200; lbl_pasos_txt.offset_right = 200; lbl_pasos_txt.offset_top = -225; lbl_pasos_txt.offset_bottom = -185
+	lbl_pasos_txt.set_anchors_preset(Control.PRESET_CENTER_BOTTOM); lbl_pasos_txt.offset_left = -200; lbl_pasos_txt.offset_right = 200; lbl_pasos_txt.offset_top = -148; lbl_pasos_txt.offset_bottom = -108
 	raiz.add_child(lbl_pasos_txt)
 	hud.visible = false
 
@@ -337,15 +402,24 @@ func empezar(m: String, p := 1, dif := 1) -> void:
 		# en Fácil (dedos) solo las notas que caen en el pulso
 		if modo == "dedos" and dif == 0 and abs(fmod(tt + B * 0.25, B) - B * 0.25) > 0.03:
 			continue
-		notas.append({"t": tt, "l": int(n.l), "hit": 0})
+		# pies: en Fácil solo un paso por pulso; en Normal los medios pulsos solo en el estribillo y el final
+		if modo == "pies" and int(n.get("o", 0)) == 1:
+			if dif == 0:
+				continue
+			if dif == 1 and not _en_seccion(tt, ["estribillo", "final"]):
+				continue
+		notas.append({"t": tt, "l": int(n.l), "hit": 0, "h": float(n.get("h", 0.0)), "par": int(n.get("par", 0))})
 	pasos = 0; combo = 0; mejor = 0; puntos = 0; seccion = -1; fallado = false; acabado = false
 	cuenta_notas = [0, 0, 0, 0, 0]
 	_montar_mundo()
 	mundo.visible = true
 	hud.visible = true
 	lbl_pasos.text = "0"; lbl_pasos_txt.text = "PASOS" if modo == "pies" else "NOTAS"; lbl_nota.text = ""
-	_cartel_grande("¡USA LOS PIES!" if modo == "pies" else "¡USA LOS DEDOS!")
-	lbl_titulo.text = "PUERTA %d · PASOLANDIA" % puerta
+	lbl_titulo.text = titulo if titulo else "PUERTA %d · PASOLANDIA" % puerta
+	lbl_lema.text = "¡USA LOS PIES!" if modo == "pies" else "¡USA LOS DEDOS!"
+	for x in lbl_pie:
+		x.visible = modo == "pies"
+	en_cielo = false
 	jefe = null
 	if puerta % 4 == 0:
 		jefe = _cartel("res://arte/cerrojo1.png", 4.5)
@@ -356,6 +430,14 @@ func empezar(m: String, p := 1, dif := 1) -> void:
 	musica.volume_db = 0
 	musica.play()
 	jugando = true
+
+func _en_seccion(tt: float, nombres: Array) -> bool:
+	var sc: Array = datos.secciones
+	for i in sc.size():
+		var fin := float(sc[i + 1].t) if i + 1 < sc.size() else 9999.0
+		if tt >= float(sc[i].t) - 0.001 and tt < fin and sc[i].nombre in nombres:
+			return true
+	return false
 
 func _ahora() -> float:
 	return musica.get_playback_position() + AudioServer.get_time_since_last_mix() - AudioServer.get_output_latency()
@@ -376,6 +458,8 @@ func _process(dt: float) -> void:
 				pass
 			elif NOMBRES.has(nombre):
 				_cartel_grande(NOMBRES[nombre])
+			if nombre == "final" and modo == "pies":
+				_al_cielo()
 	# cuenta atrás: toc, toc, toc, toc
 	var B := 60.0 / float(datos.bpm)
 	if t < 4 * B and t > 0:
@@ -427,9 +511,9 @@ func _mover(t: float, dt: float, B: float) -> void:
 		meneo = sin(mt * PI / (2 * B)) * 0.5
 	if nombre == "final":
 		giro = sin(mt * PI / (4 * B)) * 0.05
-	var lejos := 1.0 if L == 2 else 1.95
-	cam.position = Vector3(meneo, 3.5 * lejos, 6.4 * lejos)
-	cam.look_at(Vector3(meneo * 0.4, 0, -9))
+	var lejos := 1.0 if L == 2 else 1.7
+	cam.position = Vector3(meneo, 3.4 * lejos, 7.6 * lejos)
+	cam.look_at(Vector3(meneo * 0.4, 0.0, -14))
 	cam.rotate_object_local(Vector3(0, 0, 1), giro)
 	cam.fov = (60.0 if L == 2 else 62.0) - pulso * 1.2
 	mat_camino.set_shader_parameter("avance", t * SP)
@@ -438,16 +522,20 @@ func _mover(t: float, dt: float, B: float) -> void:
 	for n in notas:
 		var g: Node3D = n.nodo
 		var z: float = -(n.t - t) * SP
-		var ver: bool = n.hit == 0 and z > -LEAD * SP - 1 and z < 6
+		var dura: float = n.get("h", 0.0) * SP
+		var ver: bool = (n.hit == 0 or (dura > 0 and z < dura)) and z > -LEAD * SP - 1 and z < 4
 		g.visible = ver
 		if ver:
-			g.position = Vector3(-w / 2 + (n.l + 0.5) * LW, 0.45 + sin(t * 6 + n.t) * 0.04, z)
-			g.rotation.y = sin(t * 2 + n.t * 3) * 0.35
+			g.position = Vector3(-w / 2 + (n.l + 0.5) * LW, 0.1, min(z, 0.0) if n.hit == 1 else z)
 	# aros, rayos y pies
 	for l in L:
 		pulsado[l] = max(0.0, pulsado[l] - dt * 4.0)
 		var k: float = pulsado[l]
-		aros[l].scale = Vector3(1 + 0.16 * k + 0.05 * pulso, 0.35, 1 + 0.16 * k + 0.05 * pulso)
+		var onda: float = 1.0 + (1.0 - k) * 0.9
+		aros[l].scale = Vector3(onda, 0.2, onda * 0.55)
+		(aros[l].material_override as StandardMaterial3D).albedo_color.a = k * 0.9
+		(flashes[l].material_override as StandardMaterial3D).albedo_color.a = k * 0.85
+		marcos[l].scale = Vector3.ONE * (1.0 + 0.06 * k + 0.03 * pulso)
 		(rayos[l].material_override as ShaderMaterial).set_shader_parameter("fuerza", k)
 	for l in pies.size():
 		var s: Sprite3D = pies[l]
@@ -478,6 +566,18 @@ func _mover(t: float, dt: float, B: float) -> void:
 	lbl_cartel.modulate.a = clamp(2.0 - vida, 0.0, 1.0)
 	var vn: float = Time.get_ticks_msec() / 1000.0 - float(lbl_nota.get_meta("t", -9.0))
 	lbl_nota.modulate.a = clamp((0.6 - vn) / 0.2, 0.0, 1.0)
+
+func _al_cielo() -> void:
+	en_cielo = true
+	velo.color = Color(1, 1, 1, 1)
+	create_tween().tween_property(velo, "color:a", 0.0, 0.6)
+	suelo_nodo.visible = false
+	for s in decorado:
+		if not s.has_meta("cielo"):
+			s.texture = load("res://arte/c%d.png" % (randi() % 16))
+			s.pixel_size = 1.7 / s.texture.get_height()
+			s.offset = Vector2(0, s.texture.get_height() / 2.0)
+			s.position.y = randf_range(0.2, 2.2)
 
 func _cartel_grande(txt: String) -> void:
 	lbl_cartel.text = txt
