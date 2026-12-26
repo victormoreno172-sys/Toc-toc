@@ -34,6 +34,17 @@ var puerta := 1
 var ventana := 1.0
 var titulo := ""
 var escena := "ciudad"
+var escenas := ["ciudad", "espacio"]
+# cada escena: cielo, suelo, color de la niebla, luz ambiente y su nombre
+const ESCENAS := {
+	"ciudad": {"cielo": "cielo_ciudad", "suelo": "acera", "rep": 2.0, "niebla": "4a1f7a", "luz": "d8c8ff", "nombre": "CALLE NEÓN"},
+	"espacio": {"cielo": "cielo_espacio", "suelo": "suelo_luna", "rep": 4.0, "niebla": "3a3a6a", "luz": "e0e0ff", "nombre": "¡A LA LUNA!"},
+	"nieve": {"cielo": "cielo_nieve", "suelo": "suelo_nieve", "rep": 3.0, "niebla": "6a80c0", "luz": "ffffff", "nombre": "PUEBLO NEVADO"},
+	"aurora": {"cielo": "cielo_aurora", "suelo": "suelo_nieve", "rep": 3.0, "niebla": "1c3a5a", "luz": "c8f0ff", "nombre": "¡AURORA BOREAL!"},
+	"playa": {"cielo": "cielo_playa", "suelo": "suelo_arena", "rep": 3.0, "niebla": "ffb0a0", "luz": "fff0e0", "nombre": "PLAYA AL ATARDECER"},
+	"mar": {"cielo": "cielo_mar", "suelo": "suelo_arena", "rep": 3.0, "niebla": "2a6ab0", "luz": "b0e0ff", "nombre": "¡AL FONDO DEL MAR!"},
+}
+const PAREJAS := [["ciudad", "espacio"], ["nieve", "aurora"], ["playa", "mar"], ["ciudad", "espacio"]]
 
 var musica: AudioStreamPlayer
 var cam: Camera3D
@@ -51,7 +62,6 @@ var chispas: Array = []
 var pies: Array = []
 var corredor: Sprite3D
 var jefe: Sprite3D
-var lluvia: CPUParticles3D
 
 var hud: CanvasLayer
 var lbl_titulo: Label
@@ -179,7 +189,9 @@ func _montar_mundo() -> void:
 	mundo = Node3D.new()
 	add_child(mundo)
 	marcos.clear(); flashes.clear(); ondas.clear(); chispas.clear(); pies.clear(); moviles.clear()
-	grupo = {"ciudad": Node3D.new(), "espacio": Node3D.new()}
+	grupo = {}
+	for e in escenas:
+		grupo[e] = Node3D.new()
 	for g in grupo.values():
 		mundo.add_child(g)
 	var w := L * LW
@@ -257,20 +269,8 @@ func _montar_mundo() -> void:
 	corredor = _sprite("corredor0", 1.5, true)
 	corredor.position = Vector3(0, 0, -13)
 	mundo.add_child(corredor)
-	_ciudad(w)
-	_espacio(w)
-	# lluvia en la ciudad
-	lluvia = CPUParticles3D.new()
-	lluvia.amount = 160; lluvia.lifetime = 0.9
-	lluvia.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX; lluvia.emission_box_extents = Vector3(12, 1, 30)
-	lluvia.direction = Vector3(0, -1, 0.15); lluvia.spread = 2; lluvia.initial_velocity_min = 16; lluvia.initial_velocity_max = 20; lluvia.gravity = Vector3.ZERO
-	var lq := QuadMesh.new(); lq.size = Vector2(0.03, 0.5)
-	var lm := _color(Color(0.8, 0.85, 1.0, 0.45))
-	lm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; lm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; lm.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
-	lq.material = lm
-	lluvia.mesh = lq
-	lluvia.position = Vector3(0, 9, -18)
-	grupo.ciudad.add_child(lluvia)
+	for e in escenas:
+		_montar_escena(e, w)
 	# baldosas
 	var texs: Array = TEX2 if L == 2 else TEX4
 	for n in notas:
@@ -278,69 +278,134 @@ func _montar_mundo() -> void:
 		g.visible = false
 		mundo.add_child(g)
 		n["nodo"] = g
-	_poner_escena("ciudad", false)
+	_poner_escena(escenas[0], false)
 
 func _repetir(n: Node3D) -> void:
 	moviles.append(n)
 
-func _ciudad(w: float) -> void:
-	var g: Node3D = grupo.ciudad
+func _ciudad(g: Node3D, w: float, casas: bool) -> void:
 	var r := RandomNumberGenerator.new(); r.seed = 11
-	# edificios a los dos lados
 	for lado in [-1, 1]:
 		var z := 0.0
 		while z > -LARGO:
 			var ancho := r.randf_range(3.0, 5.0)
-			var alto := r.randf_range(5.0, 17.0)
+			var alto := r.randf_range(5.0, 17.0) if not casas else r.randf_range(2.6, 4.0)
 			var fondo := r.randf_range(3.5, 6.0)
-			var m := _mat(T("fachada%d" % r.randi_range(0, 7)), 0.9)
-			m.uv1_scale = Vector3(1, max(1.0, round(alto / 6.0)), 1)
+			var m: StandardMaterial3D
+			if casas:
+				m = _mat(T("casa%d" % r.randi_range(0, 3)), 0.25)
+			else:
+				m = _mat(T("fachada%d" % r.randi_range(0, 7)), 0.9)
+				m.uv1_scale = Vector3(1, max(1.0, round(alto / 6.0)), 1)
 			var e := _caja(Vector3(ancho, alto, fondo), m)
 			e.position = Vector3(lado * (w / 2 + 3.4 + ancho / 2 + r.randf_range(0, 0.6)), alto / 2, z - fondo / 2)
 			g.add_child(e); _repetir(e)
-			# tejado con borde de color
-			var t := _caja(Vector3(ancho + 0.1, 0.2, fondo + 0.1), _color(COL4[r.randi_range(0, 3)], 1.2))
-			t.position = e.position + Vector3(0, alto / 2, 0)
+			var techo_c: Color = Color("f4f8ff") if casas else COL4[r.randi_range(0, 3)]
+			var t := _caja(Vector3(ancho + 0.3, 0.5 if casas else 0.2, fondo + 0.3), _color(techo_c, 0.3 if casas else 1.2))
+			t.position = e.position + Vector3(0, alto / 2 + (0.25 if casas else 0.0), 0)
 			g.add_child(t); _repetir(t)
 			z -= fondo + r.randf_range(0.2, 1.2)
-	# letreros de neón y farolas junto a la acera
 	var z2 := -2.0
 	var i := 0
 	while z2 > -LARGO:
 		var lado := -1 if i % 2 == 0 else 1
-		var s := _sprite("neon%d" % r.randi_range(0, 23), 1.6, false)
-		s.billboard = BaseMaterial3D.BILLBOARD_DISABLED
-		s.position = Vector3(lado * (w / 2 + 2.6), r.randf_range(2.2, 4.0), z2)
-		g.add_child(s); _repetir(s)
+		if not casas:
+			var s := _sprite("neon%d" % r.randi_range(0, 23), 1.6, false)
+			s.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+			s.position = Vector3(lado * (w / 2 + 2.6), r.randf_range(2.2, 4.0), z2)
+			g.add_child(s); _repetir(s)
+		else:
+			var s2 := _sprite("abeto" if i % 3 else "muneco", 2.4 if i % 3 else 1.5)
+			s2.position = Vector3(lado * (w / 2 + 2.2), 0, z2)
+			g.add_child(s2); _repetir(s2)
 		var f := _sprite("farola", 3.2)
 		f.position = Vector3(-lado * (w / 2 + 1.3), 0, z2 - 4.0)
 		g.add_child(f); _repetir(f)
 		z2 -= 8.0
 		i += 1
 
-func _espacio(w: float) -> void:
-	var g: Node3D = grupo.espacio
-	var r := RandomNumberGenerator.new(); r.seed = 23
+func _cosas(g: Node3D, w: float, lista: Array, semilla: int, cerca := 1.2, lejos := 8.0) -> void:
+	# lista: [[nombre, alto mínimo, alto máximo, cuántas de cada 10], ...]
+	var r := RandomNumberGenerator.new(); r.seed = semilla
+	var bolsa: Array = []
+	for c in lista:
+		for k in c[3]:
+			bolsa.append(c)
 	var z := -2.0
 	while z > -LARGO:
 		for lado in [-1, 1]:
-			var que := r.randi_range(0, 9)
-			var n := "cristal_rosa" if que < 3 else ("cristal_cian" if que < 5 else ("cristal_lila" if que < 6 else ("cupula" if que < 7 else "roca")))
-			var alto := r.randf_range(1.6, 3.6) if n.begins_with("cristal") else (r.randf_range(1.8, 2.6) if n == "cupula" else r.randf_range(0.6, 1.2))
-			var s := _sprite(n, alto)
-			s.position = Vector3(lado * (w / 2 + r.randf_range(1.2, 8.0)), 0, z - r.randf_range(0, 3))
+			var c: Array = bolsa[r.randi_range(0, bolsa.size() - 1)]
+			var s := _sprite(c[0], r.randf_range(c[1], c[2]))
+			s.position = Vector3(lado * (w / 2 + r.randf_range(cerca, lejos)), 0, z - r.randf_range(0, 3))
 			g.add_child(s); _repetir(s)
-		z -= 4.0
+		z -= 3.5
+
+func _particulas(g: Node3D, que: String) -> void:
+	var p := CPUParticles3D.new()
+	var q := QuadMesh.new()
+	var m: StandardMaterial3D
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	if que == "lluvia":
+		p.amount = 160; p.lifetime = 0.9; p.emission_box_extents = Vector3(12, 1, 30)
+		p.direction = Vector3(0, -1, 0.15); p.spread = 2; p.initial_velocity_min = 16; p.initial_velocity_max = 20
+		q.size = Vector2(0.03, 0.5)
+		m = _color(Color(0.8, 0.85, 1.0, 0.45))
+		p.position = Vector3(0, 9, -18)
+	elif que == "copos":
+		p.amount = 140; p.lifetime = 3.0; p.emission_box_extents = Vector3(12, 1, 30)
+		p.direction = Vector3(0.2, -1, 0.3); p.spread = 20; p.initial_velocity_min = 2; p.initial_velocity_max = 4
+		q.size = Vector2(0.14, 0.14)
+		m = _mat(T("copo"))
+		p.position = Vector3(0, 9, -18)
+	else:
+		p.amount = 60; p.lifetime = 4.0; p.emission_box_extents = Vector3(10, 0.5, 30)
+		p.direction = Vector3(0, 1, 0.2); p.spread = 10; p.initial_velocity_min = 1.5; p.initial_velocity_max = 3
+		q.size = Vector2(0.22, 0.22)
+		m = _mat(T("burbuja"))
+		p.position = Vector3(0, 0, -18)
+	p.gravity = Vector3.ZERO
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; m.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
+	q.material = m
+	p.mesh = q
+	g.add_child(p)
+
+func _montar_escena(e: String, w: float) -> void:
+	var g: Node3D = grupo[e]
+	match e:
+		"ciudad":
+			_ciudad(g, w, false)
+			_particulas(g, "lluvia")
+		"nieve":
+			_ciudad(g, w, true)
+			_particulas(g, "copos")
+		"espacio":
+			_cosas(g, w, [["cristal_rosa", 1.8, 3.6, 3], ["cristal_cian", 1.8, 3.6, 2], ["cristal_lila", 1.6, 3.0, 1], ["cupula", 1.8, 2.6, 1], ["roca", 0.6, 1.2, 3]], 23)
+		"aurora":
+			_cosas(g, w, [["hielo", 1.8, 4.0, 4], ["pinguino", 0.8, 1.1, 3], ["iglu", 1.6, 2.2, 1], ["abeto", 2.0, 3.0, 2]], 31)
+			_particulas(g, "copos")
+		"playa":
+			_cosas(g, w, [["palmera", 3.5, 5.0, 4], ["caseta", 2.0, 2.6, 2], ["sombrilla", 1.6, 2.0, 3], ["concha", 0.4, 0.6, 1]], 41, 1.4, 7.0)
+		"mar":
+			_cosas(g, w, [["coral_rosa", 1.6, 3.0, 3], ["coral_naranja", 1.6, 3.0, 3], ["alga", 2.0, 4.0, 3], ["concha", 0.5, 0.7, 1]], 53)
+			var r := RandomNumberGenerator.new(); r.seed = 7
+			for i in 14:
+				var pz := _sprite("pez_amarillo" if i % 2 else "pez_rosa", r.randf_range(0.5, 0.9))
+				pz.position = Vector3((1 if i % 2 else -1) * r.randf_range(w / 2 + 2.0, 9.0), r.randf_range(2.0, 5.0), -r.randf_range(5, LARGO))
+				pz.flip_h = i % 2 == 0
+				g.add_child(pz); _repetir(pz)
+			_particulas(g, "burbujas")
 
 func _poner_escena(que: String, destello := true) -> void:
 	escena = que
-	grupo.ciudad.visible = que == "ciudad"
-	grupo.espacio.visible = que == "espacio"
-	var mc := cielo.material_override as StandardMaterial3D
-	mc.albedo_texture = T("cielo_ciudad" if que == "ciudad" else "cielo_espacio")
-	mat_suelo.albedo_texture = T("acera" if que == "ciudad" else "suelo_luna")
-	mat_suelo.uv1_scale = Vector3(30, LARGO / 2.0, 1) if que == "ciudad" else Vector3(15, LARGO / 4.0, 1)
-	env.fog_light_color = Color("4a1f7a") if que == "ciudad" else Color("3a3a6a")
+	for k in grupo:
+		grupo[k].visible = k == que
+	var c: Dictionary = ESCENAS[que]
+	(cielo.material_override as StandardMaterial3D).albedo_texture = T(c.cielo)
+	mat_suelo.albedo_texture = T(c.suelo)
+	mat_suelo.uv1_scale = Vector3(60.0 / c.rep, LARGO * 1.5 / c.rep, 1)
+	mat_suelo.albedo_color = Color(0.6, 0.8, 1.0) if que == "mar" else Color.WHITE
+	env.fog_light_color = Color(c.niebla)
+	env.ambient_light_color = Color(c.luz)
 	if destello:
 		velo.color = Color(1, 1, 1, 1)
 		create_tween().tween_property(velo, "color:a", 0.0, 0.7)
@@ -435,6 +500,7 @@ func empezar(m: String, p := 1, dif := 1) -> void:
 	musica.stream = load("res://musica/puerta%d.ogg" % c)
 	ventana = [1.25, 1.0, 0.85][dif]
 	L = 2 if modo == "pies" else 4
+	escenas = PAREJAS[(p - 1) % 4]
 	notas.clear()
 	var B := 60.0 / float(datos.bpm)
 	for n in datos[modo]:
@@ -491,10 +557,13 @@ func _process(dt: float) -> void:
 		if t >= float(sc[i].t) and (i == sc.size() - 1 or t < float(sc[i + 1].t)) and i != seccion:
 			seccion = i
 			var nombre: String = sc[i].nombre
-			if NOMBRES.has(nombre):
+			if nombre == "final" and escena == escenas[0]:
+				_poner_escena(escenas[1])
+				_cartel_grande(ESCENAS[escenas[1]].nombre)
+			elif nombre == "calle":
+				_cartel_grande(ESCENAS[escenas[0]].nombre)
+			elif NOMBRES.has(nombre):
 				_cartel_grande(NOMBRES[nombre])
-			if nombre == "final" and escena == "ciudad":
-				_poner_escena("espacio")
 	var B := 60.0 / float(datos.bpm)
 	if t < 4 * B and t > 0:
 		var k := int(t / B)
@@ -535,8 +604,12 @@ func _mover(t: float, dt: float, B: float) -> void:
 	# el suelo corre hacia la cámara
 	var avance := t * SP
 	mat_camino.uv1_offset.y = -avance / 2.0
-	mat_suelo.uv1_offset.y = -avance / (2.0 if escena == "ciudad" else 4.0)
+	mat_suelo.uv1_offset.y = -avance / float(ESCENAS[escena].rep)
 	for s in moviles:
+		if s.has_meta("nada"):
+			s.position.x += float(s.get_meta("nada")) * dt
+			if abs(s.position.x) > 10:
+				s.position.x = -sign(s.position.x) * 10
 		s.position.z += dt * SP
 		if s.position.z > 10:
 			s.position.z -= LARGO

@@ -75,11 +75,15 @@ func _ready() -> void:
 
 func _hacer_captura() -> void:
 	var q: String = captura.que
+	var puerta_c := 0
+	if "@" in q:
+		puerta_c = int(q.split("@")[1])
+		q = q.split("@")[0]
 	if q in ["pies", "dedos"]:
 		modo = q
 		pantallas.carga.visible = false
 		juego.captura = {"t": captura.t, "archivo": captura.archivo}
-		_jugar(4 if captura.t > 40 else 1)
+		_jugar(puerta_c if puerta_c > 0 else (4 if captura.t > 40 else 1))
 		juego.musica.seek(captura.t - 1.0)
 		return
 	if q != "carga":
