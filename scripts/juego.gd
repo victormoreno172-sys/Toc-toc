@@ -639,6 +639,7 @@ func empezar(m: String, p := 1, dif := 1) -> void:
 		mundo.add_child(jefe)
 		_cartel_grande("¡JEFE: EL GRAN CERROJO!")
 	musica.volume_db = 0
+	reloj = -1.0
 	musica.play()
 	jugando = true
 
@@ -704,8 +705,30 @@ func _en_seccion(tt: float, nombres: Array) -> bool:
 			return true
 	return false
 
+# Tiempo de la canción tal como suena ahora mismo por el altavoz (descontando el retraso de audio).
+# La posición que da el motor avanza a saltos (bloques de audio), así que llevamos un reloj propio que
+# corre con el tiempo real y se va corrigiendo suave hacia el audio: las baldosas no tiemblan ni se adelantan.
+var reloj := -1.0
+var reloj_ms := 0
+const ADELANTO_VISUAL := 0.03   # la pantalla tarda 1-2 fotogramas en mostrarse: dibujamos un poco adelantado
+
+func _audio() -> float:
+	return musica.get_playback_position() + AudioServer.get_time_since_last_mix() - AudioServer.get_output_latency()
+
 func _ahora() -> float:
-	return musica.get_playback_position() + AudioServer.get_time_since_last_mix() - AudioServer.get_output_latency() - desfase
+	var ms := Time.get_ticks_msec()
+	var medido := _audio()
+	if reloj < 0.0 or not musica.playing or abs(medido - reloj) > 0.08:
+		reloj = medido
+	else:
+		reloj += (ms - reloj_ms) / 1000.0
+		reloj += (medido - reloj) * 0.08
+	reloj_ms = ms
+	return reloj + ADELANTO_VISUAL
+
+# Momento del toque para puntuar: el ajuste de ritmo (retraso del dedo y de los auriculares) solo se aplica aquí
+func _ahora_toque() -> float:
+	return reloj + ADELANTO_VISUAL - desfase
 
 func _process(dt: float) -> void:
 	_colocar_cielo()
@@ -742,8 +765,9 @@ func _process(dt: float) -> void:
 	if modo == "dedos" and not fallado and not captura:
 		for n in notas:
 			# final de un deslizamiento: basta con llegar con el dedo a su tira a tiempo
-			if n.hit == 0 and n.has("fin") and abs(t - n.t) <= NOTAS[2][1] * ventana and _tira_pulsada(n.l):
-				_acierto(n, n.t - t)
+			var tt := _ahora_toque()
+			if n.hit == 0 and n.has("fin") and abs(tt - n.t) <= NOTAS[2][1] * ventana and _tira_pulsada(n.l):
+				_acierto(n, n.t - tt)
 			# nota larga: hay que dejar el dedo apoyado hasta el final
 			if n.hit == 1 and n.h > 0 and t < n.t + n.h and t > n.t + 0.12 and not n.get("suelta", false) and not _tira_pulsada(n.l):
 				n["suelta"] = true
@@ -751,7 +775,7 @@ func _process(dt: float) -> void:
 				_palabra("¡MANTÉN!", Color("ff4f5e"))
 	if modo == "dedos" and not fallado:
 		for n in notas:
-			if n.hit == 0 and t - n.t > NOTAS[4][1] * ventana:
+			if n.hit == 0 and (t - desfase) - n.t > NOTAS[4][1] * ventana:
 				_fallo()
 				break
 	_mover(t, dt, B)
@@ -878,7 +902,7 @@ func _acierto(n: Dictionary, d: float) -> void:
 	lbl_pasos_txt.text = ("PASOS" if modo == "pies" else "NOTAS") + (" · COMBO %d" % combo if combo > 4 else "")
 	_palabra(NOTAS[gi][0], NOTAS[gi][2])
 	pulsado[n.l] = 1.0
-	ultimo_paso[n.l] = _ahora()
+	ultimo_paso[n.l] = reloj + ADELANTO_VISUAL
 	var ch: CPUParticles3D = chispas[n.l]
 	ch.restart()
 	ch.emitting = true
@@ -949,7 +973,7 @@ func _tira_en(x: float) -> int:
 
 func _tocar(l: int) -> void:
 	pulsado[l] = 1.0
-	var t := _ahora()
+	var t := _ahora_toque()
 	var mejor_n = null
 	for n in notas:
 		if n.hit != 0 or n.l != l:
