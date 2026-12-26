@@ -11,7 +11,7 @@ const LILA := Color("a98bff")
 const PAPEL := Color("fffaf2")
 const ROJO := Color("ff4f5e")
 const VERDE := Color("3ccf7a")
-const CANCIONES := [["Himno de la Alegría", "Beethoven", "portada_ciudad"], ["Jingle Bells", "Tradicional", "portada_nieve"], ["Para Elisa", "Beethoven", "portada_playa"], ["El rey de la montaña", "Grieg", "portada_cerrojo"]]
+const CANCIONES := [["Ciudad Pop", "Komiku", "portada_ciudad"], ["¡Que viene el pingüino!", "Komiku", "portada_nieve"], ["Capitán Gluglú", "Komiku", "portada_playa"], ["Pelea en la carretera", "Komiku", "portada_cerrojo"]]
 const MUNDOS := ["Calle Neón", "Pueblo Nevado", "Playa del Sol"]
 const PUERTAS_MUNDO := 12
 
@@ -592,7 +592,7 @@ func _llenar_amigos() -> void:
 	var r := _panel(); var rv := _vbox(12)
 	rv.add_child(_lbl("RETOS", 28))
 	var rh := _hbox(12)
-	rh.add_child(_expandir(_texto("Laura te reta: 14.200 puntos en Para Elisa", 22, TINTA)))
+	rh.add_child(_expandir(_texto("Laura te reta: 14.200 puntos en Capitán Gluglú", 22, TINTA)))
 	var acc := _boton("ACEPTAR", ROSA, Color.WHITE, 22, 72)
 	acc.pressed.connect(_ficha.bind(3))
 	rh.add_child(acc)

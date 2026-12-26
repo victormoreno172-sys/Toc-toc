@@ -53,10 +53,6 @@ const SUELO_ANCHO := 400.0
 const PAREJAS := [["ciudad", "espacio"], ["nieve", "aurora"], ["playa", "mar"], ["ciudad", "espacio"]]
 
 var musica: AudioStreamPlayer
-var voces: Array = []      # reproductores para las notas que suenan al tocar (modo dedos)
-var voz_i := 0
-var sonidos: Array = []
-var auto: Array = []       # notas que en Fácil no se tocan pero tienen que sonar igual
 var cam: Camera3D
 var env: Environment
 var mundo: Node3D
@@ -91,9 +87,6 @@ func _ready() -> void:
 	musica = AudioStreamPlayer.new()
 	add_child(musica)
 	musica.finished.connect(_fin_cancion)
-	for i in 10:
-		var v := AudioStreamPlayer.new()
-		add_child(v); voces.append(v)
 	_entorno()
 	_hud()
 
@@ -593,14 +586,9 @@ func empezar(m: String, p := 1, dif := 1) -> void:
 	puerta = p
 	var c := (p - 1) % 4 + 1
 	datos = JSON.parse_string(FileAccess.get_file_as_string("res://musica/puerta%d.json" % c))
-	# pies: la canción entera. dedos: solo el acompañamiento; cada nota de la melodía suena al tocarla
-	musica.stream = load("res://musica/puerta%d%s.ogg" % [c, "_base" if m == "dedos" else ""])
-	sonidos.clear(); auto.clear()
-	if m == "dedos":
-		var k := 0
-		while ResourceLoader.exists("res://musica/notas/puerta%d_n%d.ogg" % [c, k]):
-			sonidos.append(load("res://musica/notas/puerta%d_n%d.ogg" % [c, k]))
-			k += 1
+	# suena la canción entera en los dos modos. Antes, en dedos, cada nota sonaba al tocarla, pero en Android
+	# un sonido lanzado con el dedo sale siempre tarde: se oía la melodía fuera de la batería.
+	musica.stream = load("res://musica/puerta%d.ogg" % c)
 	ventana = [1.25, 1.0, 0.85][dif]
 	L = 2 if modo == "pies" else 4
 	escenas = PAREJAS[(p - 1) % 4]
@@ -609,7 +597,6 @@ func empezar(m: String, p := 1, dif := 1) -> void:
 	for n in datos[modo]:
 		var tt := float(n.t)
 		if modo == "dedos" and dif == 0 and abs(fmod(tt + B * 0.25, B) - B * 0.25) > 0.03:
-			auto.append({"t": tt, "s": int(n.get("s", -1))})
 			continue
 		# pies: en Fácil un paso por pulso; en Normal los medios pulsos solo en el estribillo y el final
 		if modo == "pies" and int(n.get("o", 0)) == 1:
@@ -617,7 +604,7 @@ func empezar(m: String, p := 1, dif := 1) -> void:
 				continue
 			if dif == 1 and not _en_seccion(tt, ["estribillo", "final"]):
 				continue
-		notas.append({"t": tt, "l": int(n.l), "hit": 0, "h": float(n.get("h", 0.0)), "par": int(n.get("par", 0)), "s": int(n.get("s", -1))})
+		notas.append({"t": tt, "l": int(n.l), "hit": 0, "h": float(n.get("h", 0.0)), "par": int(n.get("par", 0))})
 	vel = SP * (1.2 if dif == 2 else 1.0)
 	if modo == "dedos":
 		_variar_dedos(dif, B)
@@ -674,7 +661,7 @@ func _variar_dedos(dif: int, B: float) -> void:
 		if toca_doble:
 			var otra: int = n.l + 2 if n.l <= 1 else n.l - 2
 			n["con"] = otra
-			nuevas.append({"t": n.t, "l": otra, "hit": 0, "h": 0.0, "par": 0, "s": -1})
+			nuevas.append({"t": n.t, "l": otra, "hit": 0, "h": 0.0, "par": 0})
 			continue
 		# deslizar hacia la siguiente nota si está cerca y en otra tira
 		if dif >= 1 and i + 1 < notas.size() and hueco <= 0.8 * B and notas[i + 1].l != n.l and (fuerte or dif == 2) and not n.has("fin"):
@@ -743,10 +730,6 @@ func _process(dt: float) -> void:
 	if not jugando:
 		return
 	var t := _ahora()
-	while auto.size() > 0 and float(auto[0].t) <= t:
-		var an: Dictionary = auto.pop_front()
-		if t - float(an.t) < 0.2:
-			_sonar(int(an.s))
 	barra.value = clamp(t / float(datos.duracion), 0.0, 1.0)
 	var sc: Array = datos.secciones
 	for i in sc.size():
@@ -881,14 +864,6 @@ func _palabra(txt: String, c: Color) -> void:
 	lbl_nota.scale = Vector2(1.45, 1.45)
 	lbl_nota.set_meta("t", Time.get_ticks_msec() / 1000.0)
 
-func _sonar(k: int) -> void:
-	if k < 0 or k >= sonidos.size():
-		return
-	var v: AudioStreamPlayer = voces[voz_i]
-	voz_i = (voz_i + 1) % voces.size()
-	v.stream = sonidos[k]
-	v.play()
-
 # Ajuste automático del ritmo: cada móvil (y cada auricular) tarda distinto en sonar y en registrar el dedo.
 # Se mira la desviación típica (mediana) de los últimos toques, que se hacen con la música, y se corrige
 # poco a poco el reloj del juego: así la baldosa llega a la casilla justo cuando suena la nota.
@@ -901,13 +876,17 @@ func _ajustar_toque(d: float) -> void:
 	if errores.size() >= 5:
 		var o := errores.duplicate(); o.sort()
 		var med: float = o[o.size() / 2]
-		desfase = clamp(desfase - med * 0.2, -0.3, 0.3)
+		var nuevo: float = clamp(desfase - med * 0.2, -0.3, 0.3)
+		# los toques guardados se midieron con el ajuste viejo: se pasan al nuevo. Sin esto se corregía varias
+		# veces el mismo error y el ritmo se iba de un lado a otro durante la canción.
+		for i in errores.size():
+			errores[i] += nuevo - desfase
+		desfase = nuevo
 
 func _acierto(n: Dictionary, d: float, toque := false) -> void:
 	if toque:
 		_ajustar_toque(d)
 	n.hit = 1
-	_sonar(int(n.get("s", -1)))
 	var gi := 4
 	for i in NOTAS.size():
 		if abs(d) <= NOTAS[i][1] * ventana:

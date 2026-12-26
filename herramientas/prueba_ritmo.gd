@@ -26,6 +26,20 @@ func _init() -> void:
 				bien = false
 				linea += " <-- ¡ERROR: fallada antes de tiempo!"
 		print(linea)
+	# ajuste automático: con un móvil que suena 150 ms tarde y toques con ±30 ms de pulso humano, a partir del
+	# toque 30 el ajuste tiene que quedarse quieto y cerca del valor bueno (sin pasarse al otro lado)
+	seed(7)
+	for retraso in [-0.15, 0.0, 0.15]:
+		j.desfase = 0.0
+		j.errores.clear()
+		var peor := 0.0
+		for i in 120:
+			j._ajustar_toque(j.desfase - retraso + randf_range(-0.03, 0.03))
+			if i >= 30:
+				peor = max(peor, abs(j.desfase - retraso))
+		print("Ajuste con %+d ms de retraso: se queda a %d ms como mucho" % [retraso * 1000, round(peor * 1000)])
+		if peor > 0.03:
+			bien = false
 	print("RESULTADO: ", "TODO BIEN" if bien else "HAY ERRORES")
 	j.free()
 	quit()
