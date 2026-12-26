@@ -8,6 +8,7 @@ from tsr.system import TSR
 from tsr.utils import resize_foreground
 
 ENT, SAL = sys.argv[1], sys.argv[2]
+PARTE, PARTES = (int(sys.argv[3]), int(sys.argv[4])) if len(sys.argv) > 4 else (0, 1)   # trabajo repartido entre máquinas
 os.makedirs(SAL, exist_ok=True)
 torch.set_num_threads(os.cpu_count() or 4)
 t0 = time.time()
@@ -15,7 +16,7 @@ model = TSR.from_pretrained("stabilityai/TripoSR", config_name="config.yaml", we
 model.renderer.set_chunk_size(8192)
 model.to("cpu")
 print("modelo cargado en", round(time.time() - t0), "s", flush=True)
-for ruta in sorted(glob.glob(os.path.join(ENT, "*.png"))):
+for ruta in sorted(glob.glob(os.path.join(ENT, "*.png")))[PARTE::PARTES]:
     nombre = os.path.splitext(os.path.basename(ruta))[0]
     destino = os.path.join(SAL, nombre + ".glb")
     if os.path.exists(destino):

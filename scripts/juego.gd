@@ -152,6 +152,14 @@ func _malla(n: String) -> Mesh:
 					sm.metallic = 0.0
 					sm.metallic_specular = 0.2
 					sm.set_meta("propio", true)
+				if mt is StandardMaterial3D and (mt as StandardMaterial3D).resource_name == "ia":
+					# figura de la IA (TripoSR): colores por vértice con luz real, sin brillo
+					var sm2 := StandardMaterial3D.new()
+					sm2.vertex_color_use_as_albedo = true
+					sm2.roughness = 1.0
+					sm2.metallic_specular = 0.15
+					sm2.set_meta("propio", true)
+					me.surface_set_material(0, sm2)
 				mallas[n] = me
 			ins.free()
 	return mallas[n]

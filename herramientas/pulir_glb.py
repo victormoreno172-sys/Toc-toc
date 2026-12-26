@@ -69,7 +69,7 @@ def guardar(ruta, P, N, C, T):
         while len(b) % 4: b += b"\0"
     g = {"asset": {"version": "2.0", "generator": "Fabrica3D pulir"}, "scene": 0, "scenes": [{"nodes": [0]}],
          "nodes": [{"mesh": 0, "name": "modelo"}],
-         "materials": [{"pbrMetallicRoughness": {"baseColorFactor": [1, 1, 1, 1], "metallicFactor": 0, "roughnessFactor": 1}}],
+         "materials": [{"name": "ia", "pbrMetallicRoughness": {"baseColorFactor": [1, 1, 1, 1], "metallicFactor": 0, "roughnessFactor": 1}}],
          "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1, "COLOR_0": 2}, "indices": 3, "material": 0}]}],
          "buffers": [{"byteLength": len(b)}],
          "bufferViews": [{"buffer": 0, "byteOffset": offs[i], "byteLength": len(bufs[i]), "target": 34963 if i == 3 else 34962} for i in range(4)],
@@ -84,6 +84,19 @@ def guardar(ruta, P, N, C, T):
         f.write(struct.pack("<III", 0x46546C67, 2, 12 + 8 + len(j) + 8 + len(b)))
         f.write(struct.pack("<II", len(j), 0x4E4F534A)); f.write(j)
         f.write(struct.pack("<II", len(b), 0x004E4942)); f.write(b)
+
+def grosor_relativo(entrada):
+    """Fondo de la figura comparado con su ancho (si es muy bajo, la IA la ha dejado plana)."""
+    P = leer(entrada)[0][:, [1, 2, 0]]
+    e = P.max(0) - P.min(0)
+    # grosor típico: en una rejilla vista de frente, cuánto fondo tiene cada casilla, comparado con el ancho
+    g = 24
+    ij = np.floor((P[:, :2] - P[:, :2].min(0)) / (e[:2].max() / g)).astype(int)
+    k = ij[:, 0] * 1000 + ij[:, 1]
+    orden = np.argsort(k); k = k[orden]; z = P[orden, 2]
+    cortes = np.flatnonzero(np.diff(k)) + 1
+    fondos = np.array([seg.max() - seg.min() for seg in np.split(z, cortes) if len(seg) > 2])
+    return float(np.median(fondos)) / max(e[0], 1e-6)
 
 def pulir(entrada, salida, rejilla=72):
     P, C, T = leer(entrada)

@@ -5,10 +5,12 @@ on:
     paths: ["fabrica/entrada/**"]
 permissions:
   contents: write
-concurrency: fabrica3d
 jobs:
   figuras:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: { parte: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] }
     timeout-minutes: 300
     steps:
       - uses: actions/checkout@v4
@@ -28,11 +30,11 @@ jobs:
           key: triposr-pesos
       - name: Generar figuras
         env: { TRIPOSR: TripoSR }
-        run: python herramientas/triposr_lote.py fabrica/entrada fabrica/salida
+        run: python herramientas/triposr_lote.py fabrica/entrada fabrica/salida ${{ matrix.parte }} 10
       - name: Guardar las figuras en el repositorio
         run: |
           git config user.name "Fábrica 3D"
           git config user.email "fabrica3d@users.noreply.github.com"
           git add fabrica/salida
-          git commit -m "Fábrica 3D: figuras nuevas" || echo "nada nuevo"
-          git pull --rebase && git push
+          git commit -m "Fábrica 3D: figuras nuevas (parte ${{ matrix.parte }})" || exit 0
+          for i in 1 2 3 4 5; do git pull --rebase && git push && break; sleep $((RANDOM % 10 + 3)); done
