@@ -710,20 +710,25 @@ func _en_seccion(tt: float, nombres: Array) -> bool:
 # corre con el tiempo real y se va corrigiendo suave hacia el audio: las baldosas no tiemblan ni se adelantan.
 var reloj := -1.0
 var reloj_ms := 0
-const ADELANTO_VISUAL := 0.03   # la pantalla tarda 1-2 fotogramas en mostrarse: dibujamos un poco adelantado
+const ADELANTO_VISUAL := 0.015  # la pantalla tarda 1-2 fotogramas en mostrarse: dibujamos un poco adelantado
+# En Android Godot dice que el audio no tiene retraso (get_output_latency = 0), pero el móvil tarda
+# ~150 ms en hacerlo sonar: sin esto la baldosa llega a la casilla antes de que se oiga la nota.
+var retraso_audio := 0.15 if OS.get_name() == "Android" else 0.0
 
 func _audio() -> float:
-	return musica.get_playback_position() + AudioServer.get_time_since_last_mix() - AudioServer.get_output_latency()
+	return musica.get_playback_position() + AudioServer.get_time_since_last_mix() - AudioServer.get_output_latency() - retraso_audio
+
+var paso_dt := 0.0
 
 func _ahora() -> float:
-	var ms := Time.get_ticks_msec()
 	var medido := _audio()
-	if reloj < 0.0 or not musica.playing or abs(medido - reloj) > 0.08:
+	if reloj < 0.0 or not musica.playing or abs(medido - reloj) > 0.05:
 		reloj = medido
 	else:
-		reloj += (ms - reloj_ms) / 1000.0
-		reloj += (medido - reloj) * 0.08
-	reloj_ms = ms
+		# avanza con el tiempo del fotograma y se corrige hacia el audio (sin dejar que se quede atrás)
+		reloj += paso_dt
+		reloj += (medido - reloj) * 0.25
+	paso_dt = 0.0
 	# el ajuste mueve a la vez las baldosas y la puntuación: baldosa en la casilla = sonido = ¡PERFECTO!
 	return reloj + ADELANTO_VISUAL - desfase
 
@@ -732,6 +737,7 @@ func _ahora_toque() -> float:
 	return reloj + ADELANTO_VISUAL - desfase
 
 func _process(dt: float) -> void:
+	paso_dt += dt
 	_colocar_cielo()
 	if not jugando:
 		return

@@ -34,7 +34,7 @@ func _ready() -> void:
 	juego = load("res://scripts/juego.gd").new()
 	add_child(juego)
 	juego.terminado.connect(_final)
-	juego.desfase = float(prog.get_value("p", "desfase_toque", 0.0))
+	juego.desfase = float(prog.get_value("p", "desfase_toque2", 0.0))
 	capa = CanvasLayer.new()
 	capa.layer = 5
 	add_child(capa)
@@ -686,7 +686,7 @@ func _otra_vez() -> void:
 
 func _final(ganado: bool, info: Dictionary) -> void:
 	if info.has("desfase"):
-		prog.set_value("p", "desfase_toque", float(info.desfase))   # el ajuste automático del toque se guarda
+		prog.set_value("p", "desfase_toque2", float(info.desfase))   # el ajuste automático del toque se guarda
 	var nivel := _nivel()
 	var sube := false
 	var est := 0
