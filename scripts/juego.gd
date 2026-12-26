@@ -4,9 +4,12 @@ signal terminado(ganado: bool, info: Dictionary)
 # Escenario 1: calle de neón con edificios. A mitad de canción, salto al espacio.
 
 const LW := 1.7          # ancho de cada tira
-const SP := 16.0         # metros por segundo hacia la cámara
+const SP := 16.0         # metros por segundo hacia la cámara (Difícil va más rápido)
+var vel := SP
+var desfase := 0.0       # ajuste de ritmo del jugador (segundos), de «Ajustar ritmo»
+var dedos_en := {}       # dedo -> tira donde está apoyado (para mantener y deslizar)
 const LEAD := 2.2        # segundos que tarda una baldosa en llegar desde el fondo
-const LARGO := 140.0     # largo del tramo de escenario que se repite
+const LARGO := 230.0     # largo del tramo de escenario que se repite (llega casi al horizonte)
 const COL2 := [Color("ff5fa8"), Color("34e0d0")]
 const COL4 := [Color("ff5fa8"), Color("ffd23f"), Color("34e0d0"), Color("a98bff")]
 const TEX2 := ["losa_rosa", "losa_cian"]
@@ -177,8 +180,8 @@ func _entorno() -> void:
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
 	env.fog_light_color = Color("4a1f7a")
-	env.fog_depth_begin = 70.0
-	env.fog_depth_end = 150.0
+	env.fog_depth_begin = 110.0
+	env.fog_depth_end = 225.0
 	env.fog_sky_affect = 0.0
 	env.glow_enabled = true
 	env.glow_intensity = 0.5
@@ -310,7 +313,7 @@ func _montar_mundo() -> void:
 				p.name = cara
 				p.visible = cara == "normal"
 				s.add_child(p)
-			s.position = Vector3((-w / 2 + (l + 0.5) * LW) * 0.8, 0.1, 3.3)
+			s.position = Vector3((-w / 2 + (l + 0.5) * LW) * 0.8, 0.1, 2.7)
 			mundo.add_child(s); pies.append(s)
 	# el corredor que va delante
 
@@ -468,9 +471,9 @@ func _poner_escena(que: String, destello := true) -> void:
 		var yh := int(float(c.get("hor", 1.0)) * img.get_height())
 		var suma := Color(0, 0, 0)
 		var nn := 0
-		for dy in range(2, 14, 3):
-			for k in 16:
-				suma += img.get_pixel(int(img.get_width() * (0.03 + k * 0.06)), clamp(yh - dy, 0, img.get_height() - 1))
+		for dy in range(2, 40, 4):
+			for k in 9:
+				suma += img.get_pixel(int(img.get_width() * (0.42 + k * 0.02)), clamp(yh - dy, 0, img.get_height() - 1))
 				nn += 1
 		env.fog_light_color = suma / float(nn)
 	env.ambient_light_color = Color(c.luz)
@@ -488,7 +491,7 @@ func _baldosa(textura: String, c: Color, n: Dictionary) -> Node3D:
 	cara.position = Vector3(0, 0.081, 0)
 	g.add_child(cara)
 	if n.get("h", 0.0) > 0.0:
-		var largo: float = float(n.h) * SP
+		var largo: float = float(n.h) * vel
 		var mb := _color(Color(c, 0.85), 1.4)
 		mb.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		var barra_l := _caja(Vector3(LW * 0.45, 0.1, largo), mb)
@@ -499,6 +502,24 @@ func _baldosa(textura: String, c: Color, n: Dictionary) -> Node3D:
 		et.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 		et.billboard = BaseMaterial3D.BILLBOARD_ENABLED; et.position = Vector3(0, 0.5, 0)
 		g.add_child(et)
+	if n.has("con"):
+		var dl: int = int(n.con) - int(n.l)
+		var une4 := _caja(Vector3(abs(dl) * LW, 0.06, 0.22), _color(Color("ffd23f"), 1.6))
+		une4.position = Vector3(dl * LW / 2.0, 0.04, 0)
+		g.add_child(une4)
+	if n.has("a"):
+		var dx: float = (int(n.a) - int(n.l)) * LW
+		var dz: float = -float(n.dt) * vel
+		var cinta := _caja(Vector3(0.34, 0.05, sqrt(dx * dx + dz * dz)), _color(Color(1, 1, 1, 0.9), 2.0))
+		cinta.rotation.y = atan2(dx, dz)
+		cinta.position = Vector3(dx / 2.0, 0.05, dz / 2.0)
+		g.add_child(cinta)
+	if n.has("fin"):
+		var fl := Label3D.new()
+		fl.text = "DESLIZA"; fl.font = fuente; fl.font_size = 40; fl.pixel_size = 0.008; fl.outline_size = 12
+		fl.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		fl.billboard = BaseMaterial3D.BILLBOARD_ENABLED; fl.position = Vector3(0, 0.45, 0)
+		g.add_child(fl)
 	if n.get("par", 0) == 1 and n.l == 0:
 		var une := _caja(Vector3(LW, 0.06, 0.24), _color(Color("ffd23f"), 1.6))
 		une.position = Vector3(LW / 2, 0.04, 0)
@@ -596,6 +617,10 @@ func empezar(m: String, p := 1, dif := 1) -> void:
 			if dif == 1 and not _en_seccion(tt, ["estribillo", "final"]):
 				continue
 		notas.append({"t": tt, "l": int(n.l), "hit": 0, "h": float(n.get("h", 0.0)), "par": int(n.get("par", 0)), "s": int(n.get("s", -1))})
+	vel = SP * (1.2 if dif == 2 else 1.0)
+	if modo == "dedos":
+		_variar_dedos(dif, B)
+	dedos_en.clear()
 	pasos = 0; combo = 0; mejor = 0; puntos = 0; seccion = -1; fallado = false
 	cuenta_notas = [0, 0, 0, 0, 0]
 	ultimo_paso = [-9.0, -9.0, -9.0, -9.0]
@@ -617,6 +642,60 @@ func empezar(m: String, p := 1, dif := 1) -> void:
 	musica.play()
 	jugando = true
 
+# Variedad del modo dedos desde el nivel 1: notas dobles (dos dedos a la vez), notas largas que hay que
+# mantener y deslizamientos (arrastrar el dedo de una tira a otra). Cada dificultad mete más.
+func _variar_dedos(dif: int, B: float) -> void:
+	var nuevas: Array = []
+	var ini_calle := 0.0
+	for sc in datos.secciones:
+		if sc.nombre == "calle":
+			ini_calle = float(sc.t)
+	var por_compas := {}
+	for i in notas.size():
+		var n: Dictionary = notas[i]
+		var sig: float = float(notas[i + 1].t) if i + 1 < notas.size() else n.t + 4 * B
+		var hueco: float = sig - n.t
+		var sec := _seccion_en(n.t)
+		var fuerte := sec in ["estribillo", "final"]
+		var compas := int(floor((n.t - ini_calle) / (4 * B) + 0.001))
+		var en_compas: bool = abs(fmod(n.t - ini_calle + 0.001, 4 * B)) < 0.02
+		# mantener
+		if hueco >= [2.0, 1.5, 1.5][dif] * B and sec != "intro":
+			n.h = hueco - 0.4 * B
+			continue
+		# dobles al empezar el compás
+		var toca_doble := false
+		if en_compas and n.t >= ini_calle:
+			if dif == 0: toca_doble = sec == "final"
+			elif dif == 1: toca_doble = fuerte or compas % 2 == 0
+			else: toca_doble = true
+		if toca_doble:
+			var otra: int = n.l + 2 if n.l <= 1 else n.l - 2
+			n["con"] = otra
+			nuevas.append({"t": n.t, "l": otra, "hit": 0, "h": 0.0, "par": 0, "s": -1})
+			continue
+		# deslizar hacia la siguiente nota si está cerca y en otra tira
+		if dif >= 1 and i + 1 < notas.size() and hueco <= 0.8 * B and notas[i + 1].l != n.l and (fuerte or dif == 2) and not n.has("fin"):
+			var k := compas
+			if int(por_compas.get(k, 0)) < (1 if dif == 1 else 2):
+				por_compas[k] = int(por_compas.get(k, 0)) + 1
+				n["a"] = notas[i + 1].l
+				n["dt"] = hueco
+				notas[i + 1]["fin"] = true
+	notas.append_array(nuevas)
+	notas.sort_custom(func(a, b): return a.t < b.t)
+
+func _seccion_en(tt: float) -> String:
+	var sc: Array = datos.secciones
+	var nom := "intro"
+	for x in sc:
+		if tt >= float(x.t) - 0.001:
+			nom = x.nombre
+	return nom
+
+func _tira_pulsada(l: int) -> bool:
+	return l in dedos_en.values()
+
 func _en_seccion(tt: float, nombres: Array) -> bool:
 	var sc: Array = datos.secciones
 	for i in sc.size():
@@ -626,7 +705,7 @@ func _en_seccion(tt: float, nombres: Array) -> bool:
 	return false
 
 func _ahora() -> float:
-	return musica.get_playback_position() + AudioServer.get_time_since_last_mix() - AudioServer.get_output_latency()
+	return musica.get_playback_position() + AudioServer.get_time_since_last_mix() - AudioServer.get_output_latency() - desfase
 
 func _process(dt: float) -> void:
 	_colocar_cielo()
@@ -660,6 +739,16 @@ func _process(dt: float) -> void:
 		for n in notas:
 			if n.hit == 0 and t >= n.t:
 				_acierto(n, 0.0)
+	if modo == "dedos" and not fallado and not captura:
+		for n in notas:
+			# final de un deslizamiento: basta con llegar con el dedo a su tira a tiempo
+			if n.hit == 0 and n.has("fin") and abs(t - n.t) <= NOTAS[2][1] * ventana and _tira_pulsada(n.l):
+				_acierto(n, n.t - t)
+			# nota larga: hay que dejar el dedo apoyado hasta el final
+			if n.hit == 1 and n.h > 0 and t < n.t + n.h and t > n.t + 0.12 and not n.get("suelta", false) and not _tira_pulsada(n.l):
+				n["suelta"] = true
+				combo = 0
+				_palabra("¡MANTÉN!", Color("ff4f5e"))
 	if modo == "dedos" and not fallado:
 		for n in notas:
 			if n.hit == 0 and t - n.t > NOTAS[4][1] * ventana:
@@ -682,13 +771,14 @@ func _mover(t: float, dt: float, B: float) -> void:
 		meneo = sin(mt * PI / (2 * B)) * 0.4
 	if nombre == "final":
 		giro = sin(mt * PI / (4 * B)) * 0.04
-	var lejos := 1.0 if L == 2 else 1.6
+	var lejos := 1.0 if L == 2 else 1.68
 	cam.position = Vector3(meneo, 3.2 * lejos, 7.4 * lejos)
-	cam.look_at(Vector3(meneo * 0.4, 0.6, -14))
+	# la cámara mira algo más arriba: las casillas quedan abajo, cerca del pulgar (como en Piano Tiles)
+	cam.look_at(Vector3(meneo * 0.4, 1.4 if L == 2 else 4.3, -14))
 	cam.rotate_object_local(Vector3(0, 0, 1), giro)
 	cam.fov = 62.0 - pulso * 1.0
 	# el suelo corre hacia la cámara
-	var avance := t * SP
+	var avance := t * vel
 	mat_camino.uv1_offset.y = -avance / 2.0
 	mat_suelo.uv1_offset.y = -avance / float(ESCENAS[escena].rep)
 	for s in moviles:
@@ -696,15 +786,15 @@ func _mover(t: float, dt: float, B: float) -> void:
 			s.position.x += float(s.get_meta("nada")) * dt
 			if abs(s.position.x) > 10:
 				s.position.x = -sign(s.position.x) * 10
-		s.position.z += dt * SP
+		s.position.z += dt * vel
 		if s.position.z > 10:
 			s.position.z -= LARGO
 	# baldosas
 	for n in notas:
 		var g: Node3D = n.nodo
-		var z: float = -(n.t - t) * SP
-		var dura: float = n.h * SP
-		var ver: bool = (n.hit == 0 or (dura > 0 and z < dura)) and z > -LEAD * SP - 1 and z < 4
+		var z: float = -(n.t - t) * vel
+		var dura: float = n.h * vel
+		var ver: bool = (n.hit == 0 or (dura > 0 and z < dura)) and z > -LEAD * vel - 1 and z < 4
 		g.visible = ver
 		if ver:
 			g.position = Vector3(-w / 2 + (n.l + 0.5) * LW, 0.1, min(z, 0.0) if n.hit == 1 else z)
@@ -827,12 +917,27 @@ func parar() -> void:
 func _input(ev: InputEvent) -> void:
 	if not jugando or modo != "dedos":
 		return
-	if ev is InputEventScreenTouch and ev.pressed:
-		_tocar(_tira_en(ev.position.x))
+	if ev is InputEventScreenTouch:
+		if ev.pressed:
+			var l := _tira_en(ev.position.x)
+			dedos_en[ev.index] = l
+			_tocar(l)
+		else:
+			dedos_en.erase(ev.index)
+	elif ev is InputEventScreenDrag:
+		var l2 := _tira_en(ev.position.x)
+		if dedos_en.get(ev.index, -1) != l2:
+			dedos_en[ev.index] = l2
+			pulsado[l2] = max(pulsado[l2], 0.6)
 	elif ev is InputEventKey and ev.pressed and not ev.echo:
 		var teclas := {KEY_D: 0, KEY_F: 1, KEY_J: 2, KEY_K: 3}
 		if teclas.has(ev.keycode):
+			dedos_en[100 + teclas[ev.keycode]] = teclas[ev.keycode]
 			_tocar(teclas[ev.keycode])
+	elif ev is InputEventKey and not ev.pressed:
+		var teclas2 := {KEY_D: 0, KEY_F: 1, KEY_J: 2, KEY_K: 3}
+		if teclas2.has(ev.keycode):
+			dedos_en.erase(100 + teclas2[ev.keycode])
 
 func _tira_en(x: float) -> int:
 	var w := L * LW

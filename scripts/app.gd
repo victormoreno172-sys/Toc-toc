@@ -34,6 +34,7 @@ func _ready() -> void:
 	juego = load("res://scripts/juego.gd").new()
 	add_child(juego)
 	juego.terminado.connect(_final)
+	juego.desfase = float(prog.get_value("p", "desfase", 0.0))
 	capa = CanvasLayer.new()
 	capa.layer = 5
 	add_child(capa)
@@ -798,6 +799,9 @@ func _ajustes() -> void:
 	var t := _lbl("AJUSTES", 44); t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(t)
 	v.add_child(_texto("PIES: deja el móvil delante y pisa al ritmo, sin tocar la pantalla. DEDOS: 4 tiras (también teclas D F J K).", 20, TINTA))
+	var aj_r := _boton("AJUSTAR RITMO", CIAN, TINTA, 26, 84)
+	aj_r.pressed.connect(func(): a.queue_free(); _calibrar())
+	v.add_child(aj_r)
 	var r := _boton("BORRAR PROGRESO", PAPEL, ROJO, 24, 80)
 	r.pressed.connect(_borrar)
 	v.add_child(r)
@@ -807,6 +811,59 @@ func _ajustes() -> void:
 	var b := _boton("VOLVER", AMARILLO, TINTA, 32, 90)
 	b.pressed.connect(a.queue_free)
 	v.add_child(b)
+
+# Ajustar ritmo (como en los juegos de ritmo de verdad): suenan 16 golpes y tocas a la vez.
+# La diferencia media entre tus toques y los golpes es el retraso de tu móvil o tus auriculares.
+const CLIC_BPM := 100.0
+var cal: Dictionary = {}
+
+func _calibrar() -> void:
+	var c := Control.new(); c.set_anchors_preset(Control.PRESET_FULL_RECT)
+	raiz.add_child(c)
+	var velo := ColorRect.new(); velo.color = Color(TINTA, 0.85); velo.set_anchors_preset(Control.PRESET_FULL_RECT)
+	c.add_child(velo)
+	var v := _vbox(24); v.set_anchors_preset(Control.PRESET_CENTER); v.offset_left = -300; v.offset_right = 300; v.offset_top = -380; v.offset_bottom = 380
+	c.add_child(v)
+	var t := _lbl("AJUSTAR RITMO", 40, Color.WHITE, 10); t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	var e := _texto("Toca el botón justo cuando suene cada golpe. Con los auriculares que uses para jugar.", 22, Color("e8dcff"))
+	e.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(e)
+	var b := _boton("TOC", ROSA, Color.WHITE, 70, 300)
+	v.add_child(b)
+	var info := _lbl("", 24, Color.WHITE); info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(info)
+	var jp := AudioStreamPlayer.new(); jp.stream = load("res://musica/clic.ogg"); c.add_child(jp)
+	cal = {"capa": c, "jugador": jp, "toques": [], "info": info}
+	b.button_down.connect(_toque_cal)
+	jp.finished.connect(_fin_cal)
+	jp.play()
+	info.text = "Escucha y toca..."
+
+func _toque_cal() -> void:
+	var jp: AudioStreamPlayer = cal.jugador
+	var t := jp.get_playback_position() + AudioServer.get_time_since_last_mix() - AudioServer.get_output_latency()
+	var B := 60.0 / CLIC_BPM
+	var k: float = round((t - 1.0) / B)
+	if k < 2 or k > 15:      # los dos primeros golpes son para coger el ritmo
+		return
+	cal.toques.append(t - (1.0 + k * B))
+	cal.info.text = "%d / 14" % cal.toques.size()
+
+func _fin_cal() -> void:
+	var tq: Array = cal.toques
+	if tq.size() < 6:
+		cal.info.text = "Pocos toques. Vuelve a intentarlo."
+		await get_tree().create_timer(1.6).timeout
+		cal.capa.queue_free()
+		return
+	tq.sort()
+	var med: float = tq[tq.size() / 2]
+	prog.set_value("p", "desfase", med)
+	_guardar()
+	juego.desfase = med
+	cal.capa.queue_free()
+	_toast("Ritmo ajustado: %+d ms" % int(round(med * 1000)))
 
 func _aviso() -> void:
 	var pan := _panel(AMARILLO)
