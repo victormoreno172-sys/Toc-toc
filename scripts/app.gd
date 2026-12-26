@@ -68,6 +68,10 @@ func _ready() -> void:
 func _hacer_captura() -> void:
 	var q: String = captura.que
 	var pc := 0
+	var desde := -1.0
+	if "#" in q:
+		desde = float(q.split("#")[1])
+		q = q.split("#")[0]
 	if "@" in q:
 		pc = int(q.split("@")[1])
 		q = q.split("@")[0]
@@ -76,7 +80,7 @@ func _hacer_captura() -> void:
 		p.carga.visible = false
 		juego.captura = {"t": captura.t, "archivo": captura.archivo}
 		_jugar(pc if pc > 0 else (4 if captura.t > 40 else 1))
-		juego.musica.seek(captura.t - 1.0)
+		juego.musica.seek(desde if desde >= 0 else captura.t - 1.0)
 		return
 	if q != "carga":
 		_ir_app()

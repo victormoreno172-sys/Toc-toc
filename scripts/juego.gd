@@ -37,16 +37,20 @@ var escena := "ciudad"
 var escenas := ["ciudad", "espacio"]
 # cada escena: cielo, suelo, color de la niebla, luz ambiente y su nombre
 const ESCENAS := {
-	"ciudad": {"cielo": "cielo_ciudad", "fondo": "fondo_ciudad", "suelo": "acera", "rep": 2.0, "niebla": "4a1f7a", "luz": "d8c8ff", "nombre": "CALLE NEÓN"},
-	"espacio": {"cielo": "cielo_espacio", "fondo": "fondo_espacio", "suelo": "suelo_luna", "rep": 4.0, "niebla": "3a3a6a", "luz": "e0e0ff", "nombre": "¡A LA LUNA!"},
-	"nieve": {"cielo": "cielo_nieve", "fondo": "fondo_nieve", "suelo": "suelo_nieve", "rep": 3.0, "niebla": "6a80c0", "luz": "ffffff", "nombre": "PUEBLO NEVADO"},
-	"aurora": {"cielo": "cielo_aurora", "fondo": "fondo_aurora", "suelo": "suelo_nieve", "rep": 3.0, "niebla": "1c3a5a", "luz": "c8f0ff", "nombre": "¡AURORA BOREAL!"},
-	"playa": {"cielo": "cielo_playa", "fondo": "fondo_playa", "suelo": "suelo_arena", "rep": 3.0, "niebla": "ffb0a0", "luz": "fff0e0", "nombre": "PLAYA AL ATARDECER"},
-	"mar": {"cielo": "cielo_mar", "fondo": "fondo_mar", "suelo": "suelo_mar", "rep": 3.0, "niebla": "2a6ab0", "luz": "b0e0ff", "nombre": "¡AL FONDO DEL MAR!"},
+	"ciudad": {"cielo": "cielo_ciudad", "fondo": "fondo_ciudad", "hor": 0.995, "suelo": "acera", "rep": 2.0, "niebla": "4a1f7a", "luz": "d8c8ff", "nombre": "CALLE NEÓN"},
+	"espacio": {"cielo": "cielo_espacio", "fondo": "fondo_espacio", "hor": 0.972, "suelo": "suelo_luna", "rep": 4.0, "niebla": "3a3a6a", "luz": "e0e0ff", "nombre": "¡A LA LUNA!"},
+	"nieve": {"cielo": "cielo_nieve", "fondo": "fondo_nieve", "hor": 0.99, "suelo": "suelo_nieve", "rep": 3.0, "niebla": "6a80c0", "luz": "ffffff", "nombre": "PUEBLO NEVADO"},
+	"aurora": {"cielo": "cielo_aurora", "fondo": "fondo_aurora", "hor": 0.945, "suelo": "suelo_nieve", "rep": 3.0, "niebla": "1c3a5a", "luz": "c8f0ff", "nombre": "¡AURORA BOREAL!"},
+	"playa": {"cielo": "cielo_playa", "fondo": "fondo_playa", "hor": 0.995, "suelo": "suelo_arena", "rep": 3.0, "niebla": "ffb0a0", "luz": "fff0e0", "nombre": "PLAYA AL ATARDECER"},
+	"mar": {"cielo": "cielo_mar", "fondo": "fondo_mar", "hor": 0.981, "suelo": "suelo_mar", "rep": 3.0, "niebla": "2a6ab0", "luz": "b0e0ff", "nombre": "¡AL FONDO DEL MAR!"},
 }
 const PAREJAS := [["ciudad", "espacio"], ["nieve", "aurora"], ["playa", "mar"], ["ciudad", "espacio"]]
 
 var musica: AudioStreamPlayer
+var voces: Array = []      # reproductores para las notas que suenan al tocar (modo dedos)
+var voz_i := 0
+var sonidos: Array = []
+var auto: Array = []       # notas que en Fácil no se tocan pero tienen que sonar igual
 var cam: Camera3D
 var env: Environment
 var mundo: Node3D
@@ -81,6 +85,9 @@ func _ready() -> void:
 	musica = AudioStreamPlayer.new()
 	add_child(musica)
 	musica.finished.connect(_fin_cancion)
+	for i in 10:
+		var v := AudioStreamPlayer.new()
+		add_child(v); voces.append(v)
 	_entorno()
 	_hud()
 
@@ -183,9 +190,12 @@ func _colocar_cielo() -> void:
 		# la imagen se apoya en el horizonte y el color de arriba rellena el resto
 		var lejos := cam.global_transform.affine_inverse() * Vector3(cam.global_position.x, cam.global_position.y, cam.global_position.z - 2000.0)
 		var yh := lejos.y / -lejos.z * d
-		var w2 := ancho * 1.08
-		(cielo.mesh as QuadMesh).size = Vector2(w2, w2 * r)
-		cielo.position = Vector3(0, yh + w2 * r * 0.5 - w2 * r * 0.04, -d)
+		var w2 := ancho * 1.12
+		var hq := w2 * r
+		var hor: float = cielo.get_meta("hor", 1.0)
+		# la línea del horizonte de la imagen cae justo en el horizonte del mundo
+		cielo.position = Vector3(0, yh + hq * (hor - 0.5), -d)
+		(cielo.mesh as QuadMesh).size = Vector2(w2, hq)
 		return
 	var w: float = max(ancho, alto / r)
 	(cielo.mesh as QuadMesh).size = Vector2(w, w * r)
@@ -403,10 +413,19 @@ func _poner_escena(que: String, destello := true) -> void:
 	var t_cielo: Texture2D = T(c.get("fondo", c.cielo))
 	(cielo.material_override as StandardMaterial3D).albedo_texture = t_cielo
 	cielo.set_meta("horizonte", c.has("fondo"))
+	cielo.set_meta("hor", c.get("hor", 1.0))
 	env.background_color = t_cielo.get_image().get_pixel(t_cielo.get_width() / 2, 1)
 	mat_suelo.albedo_texture = T(c.suelo)
 	mat_suelo.uv1_scale = Vector3(60.0 / c.rep, LARGO * 1.5 / c.rep, 1)
 	env.fog_light_color = Color(c.niebla)
+	if c.has("fondo"):
+		# la niebla del suelo lejano toma el color del horizonte del fondo: sin costura
+		var img := t_cielo.get_image()
+		var yh := int(float(c.get("hor", 1.0)) * img.get_height()) - 4
+		var suma := Color(0, 0, 0)
+		for k in 8:
+			suma += img.get_pixel(int(img.get_width() * (0.3 + k * 0.05)), clamp(yh, 0, img.get_height() - 1))
+		env.fog_light_color = suma / 8.0
 	env.ambient_light_color = Color(c.luz)
 	if destello:
 		velo.color = Color(1, 1, 1, 1)
@@ -502,7 +521,14 @@ func empezar(m: String, p := 1, dif := 1) -> void:
 	puerta = p
 	var c := (p - 1) % 4 + 1
 	datos = JSON.parse_string(FileAccess.get_file_as_string("res://musica/puerta%d.json" % c))
-	musica.stream = load("res://musica/puerta%d.ogg" % c)
+	# pies: la canción entera. dedos: solo el acompañamiento; cada nota de la melodía suena al tocarla
+	musica.stream = load("res://musica/puerta%d%s.ogg" % [c, "_base" if m == "dedos" else ""])
+	sonidos.clear(); auto.clear()
+	if m == "dedos":
+		var k := 0
+		while ResourceLoader.exists("res://musica/notas/puerta%d_n%d.ogg" % [c, k]):
+			sonidos.append(load("res://musica/notas/puerta%d_n%d.ogg" % [c, k]))
+			k += 1
 	ventana = [1.25, 1.0, 0.85][dif]
 	L = 2 if modo == "pies" else 4
 	escenas = PAREJAS[(p - 1) % 4]
@@ -511,6 +537,7 @@ func empezar(m: String, p := 1, dif := 1) -> void:
 	for n in datos[modo]:
 		var tt := float(n.t)
 		if modo == "dedos" and dif == 0 and abs(fmod(tt + B * 0.25, B) - B * 0.25) > 0.03:
+			auto.append({"t": tt, "s": int(n.get("s", -1))})
 			continue
 		# pies: en Fácil un paso por pulso; en Normal los medios pulsos solo en el estribillo y el final
 		if modo == "pies" and int(n.get("o", 0)) == 1:
@@ -518,7 +545,7 @@ func empezar(m: String, p := 1, dif := 1) -> void:
 				continue
 			if dif == 1 and not _en_seccion(tt, ["estribillo", "final"]):
 				continue
-		notas.append({"t": tt, "l": int(n.l), "hit": 0, "h": float(n.get("h", 0.0)), "par": int(n.get("par", 0))})
+		notas.append({"t": tt, "l": int(n.l), "hit": 0, "h": float(n.get("h", 0.0)), "par": int(n.get("par", 0)), "s": int(n.get("s", -1))})
 	pasos = 0; combo = 0; mejor = 0; puntos = 0; seccion = -1; fallado = false
 	cuenta_notas = [0, 0, 0, 0, 0]
 	ultimo_paso = [-9.0, -9.0, -9.0, -9.0]
@@ -556,6 +583,10 @@ func _process(dt: float) -> void:
 	if not jugando:
 		return
 	var t := _ahora()
+	while auto.size() > 0 and float(auto[0].t) <= t:
+		var an: Dictionary = auto.pop_front()
+		if t - float(an.t) < 0.2:
+			_sonar(int(an.s))
 	barra.value = clamp(t / float(datos.duracion), 0.0, 1.0)
 	var sc: Array = datos.secciones
 	for i in sc.size():
@@ -671,8 +702,17 @@ func _palabra(txt: String, c: Color) -> void:
 	lbl_nota.scale = Vector2(1.45, 1.45)
 	lbl_nota.set_meta("t", Time.get_ticks_msec() / 1000.0)
 
+func _sonar(k: int) -> void:
+	if k < 0 or k >= sonidos.size():
+		return
+	var v: AudioStreamPlayer = voces[voz_i]
+	voz_i = (voz_i + 1) % voces.size()
+	v.stream = sonidos[k]
+	v.play()
+
 func _acierto(n: Dictionary, d: float) -> void:
 	n.hit = 1
+	_sonar(int(n.get("s", -1)))
 	var gi := 4
 	for i in NOTAS.size():
 		if abs(d) <= NOTAS[i][1] * ventana:

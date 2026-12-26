@@ -7,6 +7,18 @@ SF2 = '/usr/share/sounds/sf2/FluidR3_GM.sf2'
 SALIDA = sys.argv[1] if len(sys.argv) > 1 else '/home/claude/toc-toc/musica/'
 TPB = 480
 
+import wave
+def leer_wav(ruta):
+    with wave.open(ruta) as w:
+        ch, n = w.getnchannels(), w.getnframes()
+        x = np.frombuffer(w.readframes(n), np.int16).astype(np.float32) / 32768
+    return x.reshape(-1, ch)
+
+def escribir_wav(ruta, x):
+    with wave.open(ruta, 'wb') as w:
+        w.setnchannels(x.shape[1]); w.setsampwidth(2); w.setframerate(44100)
+        w.writeframes((x * 32767).astype(np.int16).tobytes())
+
 def acordes(tonica, menor):
     if not menor:
         G = [(0, [0, 4, 7]), (5, [5, 9, 12]), (7, [7, 11, 14]), (9, [9, 12, 16]), (2, [2, 5, 9])]
@@ -32,6 +44,7 @@ def hacer(nombre, bpm, tonica, menor, mel, pasadas, inst):
     eventos = []  # (tiempo en pulsos, canal, nota, velocidad, duración en pulsos)
     def nota(beat, ch, n, v, dur):
         eventos.append((beat, ch, n, v, dur))
+        return len(eventos) - 1
     mel_t = []
     t = 0
     for m, d in mel:
@@ -96,45 +109,18 @@ def hacer(nombre, bpm, tonica, menor, mel, pasadas, inst):
                 pies.append((round((tb + 1) * B, 4), 'mantener', sec))
             if sec == 'intro':
                 for k in (0, 2):
-                    dedos.append({'t': round((tb + k) * B, 4), 'l': [1, 2][k // 2]})
+                    dedos.append({'t': round((tb + k) * B, 4), 'l': [1, 2][k // 2], 'son': ((0, tonica + 12 + (7 if k else 0), 100, 1.0),)})
         if info:
             tp, lead = info
             for (tt, m, d) in mel_t:
                 if m is None:
                     continue
-                nota(b0 + tt, 0 if lead == 1 else 3, m + tp, 112, d * 0.92)
+                evs = [nota(b0 + tt, 0 if lead == 1 else 3, m + tp, 112, d * 0.92)]
                 if sec == 'final':
-                    nota(b0 + tt, 3 if lead == 1 else 0, m + tp + 12, 80, d * 0.9)   # doblada una octava arriba en el final
-                dedos.append({'t': round((b0 + tt) * B, 4), 'm': m + tp})
+                    evs.append(nota(b0 + tt, 3 if lead == 1 else 0, m + tp + 12, 80, d * 0.9))   # doblada una octava arriba en el final
+                dedos.append({'t': round((b0 + tt) * B, 4), 'm': m + tp, 'ev': evs})
         b0 += nb * 4
     total_beats = b0
-    # ---- MIDI
-    mf = mido.MidiFile(ticks_per_beat=TPB)
-    pista = mido.MidiTrack()
-    mf.tracks.append(pista)
-    pista.append(mido.MetaMessage('set_tempo', tempo=mido.bpm2tempo(bpm)))
-    for ch, prog in ((0, inst['melodia']), (1, inst['acordes']), (2, inst['bajo']), (3, inst['melodia2'])):
-        pista.append(mido.Message('program_change', channel=ch, program=prog))
-    for ch, vol, rev in ((0, 110, 50), (1, 70, 70), (2, 105, 20), (3, 90, 60), (9, 100, 30)):
-        pista.append(mido.Message('control_change', channel=ch, control=7, value=vol))
-        pista.append(mido.Message('control_change', channel=ch, control=91, value=rev))
-    msgs = []
-    for beat, ch, n, v, dur in eventos:
-        on = int(round(beat * TPB))
-        off = int(round((beat + dur) * TPB))
-        msgs.append((on, 1, mido.Message('note_on', channel=ch, note=int(n), velocity=int(v))))
-        msgs.append((off, 0, mido.Message('note_off', channel=ch, note=int(n), velocity=0)))
-    msgs.sort(key=lambda x: (x[0], x[1]))
-    ahora = 0
-    for tk, _, m in msgs:
-        m.time = tk - ahora
-        ahora = tk
-        pista.append(m)
-    mid = f'/tmp/{nombre}.mid'
-    mf.save(mid)
-    wav = f'/tmp/{nombre}.wav'
-    subprocess.run(['fluidsynth', '-ni', '-g', '0.7', '-r', '44100', '-F', wav, SF2, mid], check=True, capture_output=True)
-    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', wav, '-t', str(total_beats * B + 2.5), '-af', 'loudnorm=I=-14:TP=-1.0', '-c:a', 'libvorbis', '-q:a', '6', SALIDA + nombre + '.ogg'], check=True)
     # ---- partituras
     alturas = sorted({n['m'] for n in dedos if 'm' in n})
     dedos.sort(key=lambda n: n['t'])
@@ -180,9 +166,58 @@ def hacer(nombre, bpm, tonica, menor, mel, pasadas, inst):
                     extra.append({'t': n['t'], 'l': 1 - n['l'], 'par': 1, 'o': 0})
     pies_l += extra
     pies_l.sort(key=lambda n: (n['t'], n['l']))
+    # ---- audio: canción entera (pies), acompañamiento sin las notas que se tocan (dedos) y una muestra por nota
+    tocadas = {e for n in limpio for e in n.get('ev', [])}
+    largo = total_beats * B + 2.5
+    def midi(evs, ruta):
+        mf = mido.MidiFile(ticks_per_beat=TPB)
+        pista = mido.MidiTrack(); mf.tracks.append(pista)
+        pista.append(mido.MetaMessage('set_tempo', tempo=mido.bpm2tempo(bpm)))
+        for ch, prog in ((0, inst['melodia']), (1, inst['acordes']), (2, inst['bajo']), (3, inst['melodia2'])):
+            pista.append(mido.Message('program_change', channel=ch, program=prog))
+        for ch, vol, rev in ((0, 110, 50), (1, 70, 70), (2, 105, 20), (3, 90, 60), (9, 100, 30)):
+            pista.append(mido.Message('control_change', channel=ch, control=7, value=vol))
+            pista.append(mido.Message('control_change', channel=ch, control=91, value=rev))
+        msgs = []
+        for beat, ch, n, v, dur in evs:
+            msgs.append((int(round(beat * TPB)), 1, mido.Message('note_on', channel=ch, note=int(n), velocity=int(v))))
+            msgs.append((int(round((beat + dur) * TPB)), 0, mido.Message('note_off', channel=ch, note=int(n), velocity=0)))
+        msgs.sort(key=lambda x: (x[0], x[1]))
+        ahora = 0
+        for tk, _, m in msgs:
+            m.time = tk - ahora; ahora = tk; pista.append(m)
+        mf.save(ruta + '.mid')
+        subprocess.run(['fluidsynth', '-ni', '-g', '0.7', '-r', '44100', '-F', ruta + '.wav', SF2, ruta + '.mid'], check=True, capture_output=True)
+        return leer_wav(ruta + '.wav')
+    def ogg(x, ruta, seg=None):
+        if seg: x = x[:int(seg * 44100)]
+        escribir_wav('/tmp/_t.wav', np.clip(x * g, -1, 1))
+        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', '/tmp/_t.wav', '-c:a', 'libvorbis', '-q:a', '6', ruta], check=True)
+    entera = midi(eventos, f'/tmp/{nombre}')
+    rms = np.sqrt(np.mean(entera ** 2))
+    g = min(10 ** (-15 / 20) / rms, 0.95 / np.abs(entera).max())
+    ogg(entera, SALIDA + nombre + '.ogg', largo)
+    base = midi([e for k, e in enumerate(eventos) if k not in tocadas], f'/tmp/{nombre}_base')
+    ogg(base, SALIDA + nombre + '_base.ogg', largo)
+    os.makedirs(SALIDA + 'notas', exist_ok=True)
+    claves = []
+    for n in limpio:
+        if 'ev' in n:
+            evs = [eventos[e] for e in n.pop('ev')]
+            t0 = evs[0][0]
+            clave = tuple((ch, nn, v, round(dur, 3)) for _, ch, nn, v, dur in evs)
+        else:
+            clave = n.pop('son')
+        if clave not in claves:
+            claves.append(clave)
+        n['s'] = claves.index(clave)
+    for k, clave in enumerate(claves):
+        x = midi([(0.05, ch, nn, v, dur) for ch, nn, v, dur in clave], f'/tmp/{nombre}_n{k}')
+        dur = max(c[3] for c in clave) * B + 0.9
+        ogg(x[int(0.05 * B * 44100):], SALIDA + f'notas/{nombre}_n{k}.ogg', dur)
     json.dump({'bpm': bpm, 'duracion': round(total_beats * B, 3), 'secciones': secciones, 'pies': pies_l, 'dedos': limpio},
               open(SALIDA + nombre + '.json', 'w'), ensure_ascii=False)
-    print(nombre, len(pies_l), 'pasos', len(limpio), 'notas', round(total_beats * B, 1), 's')
+    print(nombre, len(pies_l), 'pasos', len(limpio), 'notas', len(claves), 'sonidos', round(total_beats * B, 1), 's')
 
 # ---------------------------------------------------------------- melodías sin derechos
 C4, D, E, F, G, A, Bn, C5, G3 = 60, 62, 64, 65, 67, 69, 71, 72, 55
