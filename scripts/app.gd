@@ -166,7 +166,7 @@ func _boton(txt: String, color := ROSA, texto := Color.WHITE, tam := 34, alto :=
 
 func _ic(nombre: String, tam := 48) -> TextureRect:
 	var t := TextureRect.new()
-	var en_pixel := nombre.begins_with("ic_") or nombre.begins_with("pie_") or nombre.begins_with("baldosa")
+	var en_pixel := not (nombre.begins_with("portada_") or nombre in ["logo", "menu_fondo"])
 	t.texture = load(("res://pixel/" if en_pixel else "res://arte/") + nombre + ".png")
 	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -532,14 +532,17 @@ func _llenar_coleccion() -> void:
 func _llenar_ligas() -> void:
 	var v: VBoxContainer = p.v_ligas
 	_limpiar(v)
+	var med := _ic("liga_medalla1", 120)
+	med.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	v.add_child(med)
 	_titulo(v, "LIGA PLATA")
 	var h := _hbox(8); h.alignment = BoxContainer.ALIGNMENT_CENTER
-	var colores := [Color("c87a3a"), Color("c8d0e0"), AMARILLO, ROJO, CIAN]
 	var nombres := ["BRONCE", "PLATA", "ORO", "RUBÍ", "DIAMANTE"]
 	for i in 5:
 		var vv := _vbox(2)
-		var ic := _ic("ic_trofeo", 84 if i == 1 else 60)
-		ic.modulate = colores[i]
+		var ic := _ic("liga_trofeo%d" % i, 96 if i == 1 else 64)
+		if i > 1:
+			ic.modulate = Color(0.75, 0.7, 0.85)
 		ic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		vv.add_child(ic)
 		var l := _lbl(nombres[i], 14, TINTA if i == 1 else Color("8a6ab8"))
@@ -600,10 +603,10 @@ func _llenar_tienda() -> void:
 	var v: VBoxContainer = p.v_tienda
 	_limpiar(v)
 	_titulo(v, "TIENDA")
-	for d in [["PASE DE TEMPORADA", "ic_entrada", "30 niveles con premios. Fila gratis para todos y fila de pago (2,99 €) con pieles y escenarios."],
-			["COFRE DE PIELES", "ic_cofre", "Una piel de pies al azar. 500 monedas."],
-			["PAQUETE DE DIAMANTES", "ic_diamante", "Para abrir puertas sin esperar."],
-			["QUITAR ANUNCIOS", "ic_estrella", "Pago único: 3,99 €."]]:
+	for d in [["PASE DE TEMPORADA", "pr_pase", "30 niveles con premios. Fila gratis para todos y fila de pago (2,99 €) con pieles y escenarios."],
+			["COFRE DE PIELES", "pr_cofre", "Una piel de pies al azar. 500 monedas."],
+			["PAQUETE DE DIAMANTES", "pr_diamantes", "Para abrir puertas sin esperar."],
+			["QUITAR ANUNCIOS", "pr_corona", "Pago único: 3,99 €."]]:
 		var t := _panel(); var h := _hbox(16)
 		h.add_child(_ic(d[1], 90))
 		var tv := _vbox(6); _expandir(tv)
@@ -733,6 +736,10 @@ func _final(ganado: bool, info: Dictionary) -> void:
 		var q := _lbl("¿CUÁNTOS HAS HECHO TÚ?", 28, CIAN, 8)
 		q.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		v.add_child(q)
+	if ganado:
+		var cofre := _ic("pr_cofre_abierto" if est == 3 else "pr_monedas", 150)
+		cofre.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		v.add_child(cofre)
 	var premios := _hbox(10); premios.alignment = BoxContainer.ALIGNMENT_CENTER
 	premios.add_child(_ic("ic_moneda", 48)); premios.add_child(_lbl("+%d" % monedas, 30))
 	if est == 3:

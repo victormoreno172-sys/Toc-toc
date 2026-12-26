@@ -38,11 +38,11 @@ var escenas := ["ciudad", "espacio"]
 # cada escena: cielo, suelo, color de la niebla, luz ambiente y su nombre
 const ESCENAS := {
 	"ciudad": {"cielo": "cielo_ciudad", "fondo": "fondo_ciudad", "suelo": "acera", "rep": 2.0, "niebla": "4a1f7a", "luz": "d8c8ff", "nombre": "CALLE NEÓN"},
-	"espacio": {"cielo": "cielo_espacio", "suelo": "suelo_luna", "rep": 4.0, "niebla": "3a3a6a", "luz": "e0e0ff", "nombre": "¡A LA LUNA!"},
+	"espacio": {"cielo": "cielo_espacio", "fondo": "fondo_espacio", "suelo": "suelo_luna", "rep": 4.0, "niebla": "3a3a6a", "luz": "e0e0ff", "nombre": "¡A LA LUNA!"},
 	"nieve": {"cielo": "cielo_nieve", "fondo": "fondo_nieve", "suelo": "suelo_nieve", "rep": 3.0, "niebla": "6a80c0", "luz": "ffffff", "nombre": "PUEBLO NEVADO"},
-	"aurora": {"cielo": "cielo_aurora", "suelo": "suelo_nieve", "rep": 3.0, "niebla": "1c3a5a", "luz": "c8f0ff", "nombre": "¡AURORA BOREAL!"},
+	"aurora": {"cielo": "cielo_aurora", "fondo": "fondo_aurora", "suelo": "suelo_nieve", "rep": 3.0, "niebla": "1c3a5a", "luz": "c8f0ff", "nombre": "¡AURORA BOREAL!"},
 	"playa": {"cielo": "cielo_playa", "fondo": "fondo_playa", "suelo": "suelo_arena", "rep": 3.0, "niebla": "ffb0a0", "luz": "fff0e0", "nombre": "PLAYA AL ATARDECER"},
-	"mar": {"cielo": "cielo_mar", "suelo": "suelo_arena", "rep": 3.0, "niebla": "2a6ab0", "luz": "b0e0ff", "nombre": "¡AL FONDO DEL MAR!"},
+	"mar": {"cielo": "cielo_mar", "fondo": "fondo_mar", "suelo": "suelo_mar", "rep": 3.0, "niebla": "2a6ab0", "luz": "b0e0ff", "nombre": "¡AL FONDO DEL MAR!"},
 }
 const PAREJAS := [["ciudad", "espacio"], ["nieve", "aurora"], ["playa", "mar"], ["ciudad", "espacio"]]
 
@@ -271,7 +271,7 @@ func _montar_mundo() -> void:
 	# los pies, grandes, abajo (solo en el modo pies)
 	if L == 2:
 		for l in 2:
-			var s := _sprite("pie_%s_normal" % ["izq", "der"][l], 0.95, true)
+			var s := _sprite("pie_%s_normal" % ["izq", "der"][l], 0.8, true)
 			s.position = Vector3((-w / 2 + (l + 0.5) * LW) * 0.8, 0.32, 3.3)
 			mundo.add_child(s); pies.append(s)
 	# el corredor que va delante
@@ -294,44 +294,28 @@ func _repetir(n: Node3D) -> void:
 
 func _ciudad(g: Node3D, w: float, casas: bool) -> void:
 	var r := RandomNumberGenerator.new(); r.seed = 11
+	if casas:
+		# casitas nevadas al fondo de cada lado
+		for lado in [-1, 1]:
+			var z := -1.0
+			while z > -LARGO:
+				var s := _sprite("casa_nieve%d" % r.randi_range(0, 1), r.randf_range(3.6, 4.8))
+				s.position = Vector3(lado * (w / 2 + r.randf_range(6.0, 8.5)), 0, z)
+				g.add_child(s); _repetir(s)
+				z -= r.randf_range(5.5, 7.5)
+		return
+	# edificios de neón mirando a la calle, uno pegado a otro
 	for lado in [-1, 1]:
 		var z := 0.0
 		while z > -LARGO:
-			var ancho := r.randf_range(3.0, 5.0)
-			var alto := r.randf_range(5.0, 17.0) if not casas else r.randf_range(2.6, 4.0)
-			var fondo := r.randf_range(3.5, 6.0)
-			var m: StandardMaterial3D
-			if casas:
-				m = _mat(T("casa%d" % r.randi_range(0, 3)), 0.25)
-			else:
-				m = _mat(T("fachada%d" % r.randi_range(0, 7)), 0.9)
-				m.uv1_scale = Vector3(1, max(1.0, round(alto / 6.0)), 1)
-			var e := _caja(Vector3(ancho, alto, fondo), m)
-			e.position = Vector3(lado * (w / 2 + 3.4 + ancho / 2 + r.randf_range(0, 0.6)), alto / 2, z - fondo / 2)
-			g.add_child(e); _repetir(e)
-			var techo_c: Color = Color("f4f8ff") if casas else COL4[r.randi_range(0, 3)]
-			var t := _caja(Vector3(ancho + 0.3, 0.5 if casas else 0.2, fondo + 0.3), _color(techo_c, 0.3 if casas else 1.2))
-			t.position = e.position + Vector3(0, alto / 2 + (0.25 if casas else 0.0), 0)
-			g.add_child(t); _repetir(t)
-			z -= fondo + r.randf_range(0.2, 1.2)
-	var z2 := -2.0
-	var i := 0
-	while z2 > -LARGO:
-		var lado := -1 if i % 2 == 0 else 1
-		if not casas:
-			var s := _sprite("neon%d" % r.randi_range(0, 23), 1.6, false)
+			var s := _sprite("edificio%d" % r.randi_range(0, 7), r.randf_range(6.0, 10.5) if L == 2 else r.randf_range(9.0, 15.0))
 			s.billboard = BaseMaterial3D.BILLBOARD_DISABLED
-			s.position = Vector3(lado * (w / 2 + 2.6), r.randf_range(2.2, 4.0), z2)
+			s.rotation_degrees.y = -90.0 * lado
+			var ancho: float = s.texture.get_width() * s.pixel_size
+			s.position = Vector3(lado * (w / 2 + 5.2), 0, z - ancho / 2)
+			s.modulate = Color(1.1, 1.1, 1.1)
 			g.add_child(s); _repetir(s)
-		else:
-			var s2 := _sprite("abeto" if i % 3 else "muneco", 2.4 if i % 3 else 1.5)
-			s2.position = Vector3(lado * (w / 2 + 2.2), 0, z2)
-			g.add_child(s2); _repetir(s2)
-		var f := _sprite("farola", 3.2)
-		f.position = Vector3(-lado * (w / 2 + 1.3), 0, z2 - 4.0)
-		g.add_child(f); _repetir(f)
-		z2 -= 8.0
-		i += 1
+			z -= ancho + 0.1
 
 func _cosas(g: Node3D, w: float, lista: Array, semilla: int, cerca := 1.2, lejos := 8.0) -> void:
 	# lista: [[nombre, alto mínimo, alto máximo, cuántas de cada 10], ...]
@@ -383,19 +367,26 @@ func _montar_escena(e: String, w: float) -> void:
 	match e:
 		"ciudad":
 			_ciudad(g, w, false)
+			_cosas(g, w, [["farola_neon", 3.2, 3.4, 4], ["maquina", 1.8, 2.0, 1], ["cono", 0.6, 0.7, 1], ["hidrante", 0.7, 0.8, 1], ["banco", 0.9, 1.0, 1], ["palmera_maceta", 1.6, 1.9, 1], ["papelera", 0.9, 1.0, 1], ["patinete", 1.1, 1.2, 1], ["flecha", 1.8, 2.0, 1], ["cabina", 2.3, 2.5, 1], ["bici", 1.0, 1.1, 1], ["gato", 0.7, 0.8, 1], ["buzon", 1.1, 1.2, 1], ["carrito", 2.0, 2.2, 1], ["altavoz", 1.5, 1.7, 1]], 17, 1.0, 3.6)
 			_particulas(g, "lluvia")
 		"nieve":
 			_ciudad(g, w, true)
+			_cosas(g, w, [["arbol_navidad", 2.8, 3.4, 2], ["abeto", 2.6, 3.4, 3], ["muneco", 1.5, 1.7, 1], ["farola_nieve", 2.8, 3.0, 2], ["pinguino", 0.8, 1.0, 1], ["trineo", 0.8, 0.9, 1], ["regalos", 0.9, 1.1, 1], ["baston", 1.1, 1.3, 1], ["banco_nieve", 0.9, 1.0, 1], ["reno", 1.5, 1.7, 1], ["valla_nieve", 0.8, 0.9, 1], ["farolillo", 0.9, 1.0, 1]], 29, 1.0, 4.5)
 			_particulas(g, "copos")
 		"espacio":
-			_cosas(g, w, [["cristal_rosa", 1.8, 3.6, 3], ["cristal_cian", 1.8, 3.6, 2], ["cristal_lila", 1.6, 3.0, 1], ["cupula", 1.8, 2.6, 1], ["roca", 0.6, 1.2, 3]], 23)
+			_cosas(g, w, [["cristal_rosa", 1.8, 3.4, 3], ["cristal_cian", 1.8, 3.4, 3], ["cupula", 2.2, 2.8, 1], ["roca", 0.7, 1.2, 2], ["cohete", 3.0, 4.0, 1], ["parabolica", 2.2, 2.6, 1], ["alien", 1.1, 1.3, 1], ["bandera", 2.0, 2.2, 1], ["rover", 1.2, 1.4, 1], ["torre", 3.6, 4.4, 1], ["astronauta", 1.3, 1.5, 1], ["robot", 1.2, 1.4, 1], ["farola_luna", 3.0, 3.2, 2]], 23)
 		"aurora":
-			_cosas(g, w, [["hielo", 1.8, 4.0, 4], ["pinguino", 0.8, 1.1, 3], ["iglu", 1.6, 2.2, 1], ["abeto", 2.0, 3.0, 2]], 31)
+			_cosas(g, w, [["hielo", 1.2, 2.2, 3], ["pinguino", 0.8, 1.0, 3], ["iglu", 1.6, 2.0, 2], ["abeto", 2.6, 3.6, 4], ["reno", 1.5, 1.7, 1], ["muneco", 1.5, 1.7, 1], ["farolillo", 0.9, 1.0, 1]], 31)
 			_particulas(g, "copos")
 		"playa":
-			_cosas(g, w, [["palmera", 3.5, 5.0, 4], ["caseta", 2.0, 2.6, 2], ["sombrilla", 1.6, 2.0, 3], ["concha", 0.4, 0.6, 1]], 41, 1.4, 7.0)
+			_cosas(g, w, [["palmera", 4.0, 5.0, 4], ["palmera_baja", 2.8, 3.2, 2], ["caseta", 2.4, 2.8, 2], ["sombrilla", 1.8, 2.0, 2], ["tumbona", 0.9, 1.0, 1], ["tabla", 1.7, 1.9, 1], ["socorrista", 3.0, 3.2, 1], ["castillo", 1.0, 1.2, 1], ["pelota", 0.5, 0.6, 1], ["cangrejo", 0.5, 0.6, 1], ["estrella_mar", 0.5, 0.6, 1], ["caracola", 0.5, 0.6, 1], ["cubo", 0.6, 0.7, 1], ["carrito_helado", 1.9, 2.1, 1], ["antorcha", 2.0, 2.2, 1], ["coco", 0.4, 0.5, 1]], 41, 1.2, 7.0)
 		"mar":
-			_cosas(g, w, [["coral_rosa", 1.6, 3.0, 3], ["coral_naranja", 1.6, 3.0, 3], ["alga", 2.0, 4.0, 3], ["concha", 0.5, 0.7, 1]], 53)
+			_cosas(g, w, [["coral_rosa", 1.8, 3.0, 3], ["coral_naranja", 1.8, 3.0, 3], ["alga", 2.4, 3.8, 3], ["concha", 0.6, 0.7, 1], ["tortuga", 1.0, 1.2, 1], ["pulpo", 1.2, 1.4, 1], ["cofre_hundido", 1.0, 1.2, 1], ["ancla", 1.4, 1.6, 1], ["estrella_roja", 0.6, 0.7, 1], ["erizo", 0.6, 0.7, 1], ["cangrejo_rojo", 0.6, 0.7, 1]], 53)
+			var rm := RandomNumberGenerator.new(); rm.seed = 9
+			for i in 8:
+				var md := _sprite("medusa" if i % 2 else "pez_globo", rm.randf_range(0.9, 1.3))
+				md.position = Vector3((1 if i % 2 else -1) * rm.randf_range(w / 2 + 2.5, 8.0), rm.randf_range(2.5, 5.0), -rm.randf_range(5, LARGO))
+				g.add_child(md); _repetir(md)
 			var r := RandomNumberGenerator.new(); r.seed = 7
 			for i in 14:
 				var pz := _sprite("pez_amarillo" if i % 2 else "pez_rosa", r.randf_range(0.5, 0.9))
@@ -415,7 +406,6 @@ func _poner_escena(que: String, destello := true) -> void:
 	env.background_color = t_cielo.get_image().get_pixel(t_cielo.get_width() / 2, 1)
 	mat_suelo.albedo_texture = T(c.suelo)
 	mat_suelo.uv1_scale = Vector3(60.0 / c.rep, LARGO * 1.5 / c.rep, 1)
-	mat_suelo.albedo_color = Color(0.6, 0.8, 1.0) if que == "mar" else Color.WHITE
 	env.fog_light_color = Color(c.niebla)
 	env.ambient_light_color = Color(c.luz)
 	if destello:
@@ -424,7 +414,10 @@ func _poner_escena(que: String, destello := true) -> void:
 
 func _baldosa(textura: String, c: Color, n: Dictionary) -> Node3D:
 	var g := Node3D.new()
-	var b := _caja(Vector3(LW * 0.78, 0.16, LW * 0.78), _mat(T(textura), 0.5))
+	var b := _sprite(textura, 1.0, true)
+	b.pixel_size = LW * 0.86 / b.texture.get_width()
+	b.position = Vector3(0, -0.12, 0)
+	b.modulate = Color(1.15, 1.15, 1.15)
 	g.add_child(b)
 	if n.get("h", 0.0) > 0.0:
 		var largo: float = float(n.h) * SP
